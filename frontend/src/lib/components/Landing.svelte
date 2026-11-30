@@ -166,21 +166,36 @@
 <section class="landing">
 	<!-- ===================== HERO ===================== -->
 	<header class="hero">
-		<!-- La marca y su nombre, juntos: el símbolo cuenta la metáfora
-		     ("la pieza que encaja") y el nombre dice quién la firma. Los dos
-		     entran con animación. -->
-		<div class="hero__mark">
-			<span class="hero__mark-plate">
-				<Logo size={72} animated />
-			</span>
-			<span class="hero__wordmark">
-				{#each brandLetters as letter, i}
-					<span class="hero__letter" style="--i: {i}">{letter}</span>
+		<!-- Primera sección: solo la marca y su mensaje. El símbolo cuenta la
+		     metáfora ("la pieza que encaja"), el nombre la firma y el titular
+		     dice qué promete eptus. Nada más aquí. -->
+		<div class="hero__brand">
+			<div class="hero__mark">
+				<span class="hero__mark-plate">
+					<Logo size={72} animated />
+				</span>
+				<span class="hero__wordmark">
+					{#each brandLetters as letter, i}
+						<span class="hero__letter" style="--i: {i}">{letter}</span>
+					{/each}
+				</span>
+			</div>
+
+			<h1>
+				{#each titleWords as word, i}
+					<span class="h1__word" style="--i: {i}">{word}</span>{' '}
 				{/each}
-			</span>
+				<em>
+					{#each accentWords as word, i}
+						<span class="h1__word" style="--i: {i + titleWords.length}">{word}</span>{' '}
+					{/each}
+				</em>
+			</h1>
 		</div>
 
-		<div class="hero__copy">
+		<!-- Segunda sección: el problema que eptus resuelve y lo que sigue:
+		     la frase en rotación, el subtítulo y las acciones. -->
+		<div class="hero__body">
 			<p class="eyebrow">{$_('marketing.hero.kicker')}</p>
 
 			<!-- La problemática que eptus resuelve, en rotación. Para lectores de
@@ -195,16 +210,6 @@
 				</p>
 			</div>
 
-			<h1>
-				{#each titleWords as word, i}
-					<span class="h1__word" style="--i: {i}">{word}</span>{' '}
-				{/each}
-				<em>
-					{#each accentWords as word, i}
-						<span class="h1__word" style="--i: {i + titleWords.length}">{word}</span>{' '}
-					{/each}
-				</em>
-			</h1>
 			<p class="hero__subtitle">{$_('marketing.hero.subtitle')}</p>
 			<div class="hero__actions">
 				<a class="btn btn--primary" href="/signup">{$_('marketing.hero.ctaPrimary')}</a>
@@ -341,24 +346,32 @@
 
 	/* --- Hero --------------------------------------------------------------- */
 	.hero {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-9);
+		padding: var(--space-9) 0 var(--space-8);
+	}
+
+	/* Primera sección del hero: la marca y su mensaje. En pantallas anchas la
+	   marca ocupa su propia columna —la del ancho de la marca, no media
+	   pantalla—: así la marca y el titular forman un solo bloque compuesto
+	   en vez de dos cosas separadas por un vacío. */
+	.hero__brand {
 		display: grid;
 		grid-template-columns: 1fr;
 		align-items: center;
 		gap: var(--space-7);
-		padding: var(--space-9) 0 var(--space-8);
 	}
 
-	/* En pantallas anchas la marca ocupa su propia columna —la del ancho de
-	   la marca, no media pantalla—: así la marca y el titular forman un solo
-	   bloque compuesto en vez de dos cosas separadas por un vacío. */
 	@media (min-width: 880px) {
-		.hero {
+		.hero__brand {
 			grid-template-columns: auto minmax(0, 1fr);
 			gap: var(--space-9);
 		}
 	}
 
-	.hero__copy {
+	/* Segunda sección del hero: el problema, el subtítulo y las acciones. */
+	.hero__body {
 		max-width: 46rem;
 	}
 
@@ -384,7 +397,9 @@
 	}
 
 	/* El nombre de la marca, al lado del símbolo. Entra letra por letra,
-	   con el mismo resorte del titular. */
+	   con el mismo resorte del titular. La entrada completa dura ~3 s: cada
+	   letra tarda 1 s en entrar y van escalonadas cada 350 ms, así que la
+	   última se asienta en el segundo 3. */
 	.hero__wordmark {
 		display: inline-flex;
 		font-size: var(--text-4xl);
@@ -396,9 +411,9 @@
 
 	.hero__letter {
 		display: inline-block;
-		animation: h1-word calc(var(--duration-slow) * 1.6) var(--ease-out) backwards;
+		animation: h1-word calc(var(--duration-slow) * 2.95) var(--ease-out) backwards;
 		animation-delay: calc(
-			var(--duration-slow) * 0.35 + var(--duration-slow) * var(--i) * 0.09
+			var(--duration-slow) * 1.75 + var(--duration-slow) * var(--i) * 1.03
 		);
 	}
 
@@ -408,36 +423,31 @@
 		margin-right: 0.03em;
 	}
 
-	/* La entrada del hero: la marca y el texto suben escalonados. Las
-	   duraciones salen de los tokens de movimiento, así que el bloque de
+	/* La entrada de la segunda sección del hero: el texto sube escalonado.
+	   Las duraciones salen de los tokens de movimiento, así que el bloque de
 	   `prefers-reduced-motion` las colapsa y la portada aparece ya lista. */
-	.hero__mark,
-	.hero__copy > * {
+	.hero__body > * {
 		animation: hero-rise calc(var(--duration-slow) * 1.4) var(--ease-out) backwards;
 	}
 
-	.hero__copy > *:nth-child(1) {
+	.hero__body > *:nth-child(1) {
 		animation-delay: calc(var(--duration-slow) * 0.2);
 	}
 
-	.hero__copy > *:nth-child(2) {
+	.hero__body > *:nth-child(2) {
 		animation-delay: calc(var(--duration-slow) * 0.4);
 	}
 
-	.hero__copy > *:nth-child(3) {
+	.hero__body > *:nth-child(3) {
 		animation-delay: calc(var(--duration-slow) * 0.6);
 	}
 
-	.hero__copy > *:nth-child(4) {
+	.hero__body > *:nth-child(4) {
 		animation-delay: calc(var(--duration-slow) * 0.8);
 	}
 
-	.hero__copy > *:nth-child(5) {
+	.hero__body > *:nth-child(5) {
 		animation-delay: calc(var(--duration-slow) * 1);
-	}
-
-	.hero__copy > *:nth-child(6) {
-		animation-delay: calc(var(--duration-slow) * 1.2);
 	}
 
 	/* --- La problemática, en rotación ------------------------------------- */
@@ -531,7 +541,7 @@
 	}
 
 	.hero h1 {
-		margin: var(--space-4) 0 var(--space-5);
+		margin: 0;
 		font-size: var(--text-display-lg);
 		line-height: 1.02;
 		letter-spacing: var(--tracking-tighter);
@@ -539,18 +549,15 @@
 		color: var(--color-ink-strong);
 	}
 
-	/* El titular no entra como bloque: entra palabra por palabra. La entrada
-	   genérica del hero (`.hero__copy > *`) se le aparta para que no se
-	   sumen dos animaciones sobre el mismo texto. */
-	.hero__copy > h1 {
-		animation: none;
-	}
-
+	/* El titular no entra como bloque: entra palabra por palabra, y con el
+	   mismo compás lento de la marca —cada palabra tarda 900 ms y van
+	   escalonadas cada 160 ms, así que el titular se asienta un poco antes
+	   que el nombre. */
 	.h1__word {
 		display: inline-block;
-		animation: h1-word calc(var(--duration-slow) * 1.6) var(--ease-out) backwards;
+		animation: h1-word calc(var(--duration-slow) * 2.65) var(--ease-out) backwards;
 		animation-delay: calc(
-			var(--duration-slow) * 0.6 + var(--duration-slow) * var(--i) * 0.1
+			var(--duration-slow) * 2.9 + var(--duration-slow) * var(--i) * 0.47
 		);
 	}
 

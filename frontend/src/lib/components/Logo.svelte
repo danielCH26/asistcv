@@ -66,11 +66,16 @@
 
 	/* Las duraciones salen de los tokens de movimiento, asi que el bloque de
 	   `prefers-reduced-motion` (que los colapsa a 0.01ms) apaga esta animacion
-	   sin necesidad de una regla aparte: la marca aparece ya encajada. */
+	   sin necesidad de una regla aparte: la marca aparece ya encajada.
+
+	   El compás del hero es lento: el marco se dibuja en el primer segundo,
+	   la pieza entra a encajar y se asienta hacia el segundo 2 y el pulso se
+	   apaga en el 2,6 s. La marca completa y su nombre terminan de asentarse
+	   a los 3 s. */
 	.logo--animated .logo__frame {
 		stroke-dasharray: 120;
 		stroke-dashoffset: 120;
-		animation: logo-draw calc(var(--duration-slow) * 2.4) var(--ease-out) forwards;
+		animation: logo-draw calc(var(--duration-slow) * 3.5) var(--ease-out) forwards;
 	}
 
 	/* La pieza entra desde abajo a la izquierda —dentro del marco, sin salirse
@@ -78,8 +83,8 @@
 	   resorte. El "backwards" la deja en su sitio de partida durante la
 	   espera, para que no aparezca de golpe ya encajada. */
 	.logo--animated .logo__piece {
-		animation: logo-fit calc(var(--duration-slow) * 2.4) var(--ease-spring)
-			calc(var(--duration-slow) * 1.4) backwards;
+		animation: logo-fit calc(var(--duration-slow) * 3.5) var(--ease-spring)
+			calc(var(--duration-slow) * 2.35) backwards;
 	}
 
 	.logo--animated .logo__pulse {
@@ -87,7 +92,7 @@
 		transform-box: fill-box;
 		transform-origin: center;
 		animation: logo-pulse calc(var(--duration-slow) * 2) var(--ease-out)
-			calc(var(--duration-slow) * 2.6) forwards;
+			calc(var(--duration-slow) * 5.6) forwards;
 	}
 
 	@keyframes logo-draw {

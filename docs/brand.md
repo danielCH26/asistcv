@@ -57,6 +57,13 @@ animados —el símbolo se dibuja y el nombre letra por letra, con el mismo
 resorte del titular— y forman un solo bloque compuesto, no dos cosas
 separadas por un vacío.
 
+El compás es **lento: la entrada completa dura 3 s**. El marco se dibuja en el
+primer segundo, la pieza entra a encajar y se asienta hacia el segundo 2, el
+pulso se apaga en el 2,6 s y la última letra del nombre se asienta en el
+segundo 3. El titular entra con el mismo compás (cada palabra tarda 900 ms,
+escalonadas cada 160 ms) y termina un poco antes, en el 2,7 s. Un nombre que
+aparece de golpe no dice nada: el símbolo tiene que contar su metáfora.
+
 Las reglas de marca se respetan en las dos situaciones:
 
 - la pieza **nunca** queda del tamaño del hueco — se acerca, se asienta y para;
@@ -65,6 +72,20 @@ Las reglas de marca se respetan en las dos situaciones:
   `prefers-reduced-motion` apaga la animación y la marca aparece ya encajada
   (colapsar a `0.01ms`, no a `0`: una transición de 0 s nunca dispara
   `transitionend`).
+
+### El hero tiene dos secciones
+
+El hero se lee en dos secciones, en este orden:
+
+1. **la marca y su mensaje**: el símbolo con su nombre y el titular ("Sabes si
+   encajas antes de postular"). Nada más. Es el momento de marca: se presenta
+   eptus y lo que promete;
+2. **el problema y el resto**: la frase que rota, el subtítulo, las acciones y
+   la línea de confianza.
+
+La marca no comparte escenario con el problema: si el titular comparte bloque
+con la frase en rotación, la portada deja de decir quién es eptus y pasa a
+explicar el producto de una sola vez.
 
 ### La voz del hero: el problema, no el testimonio
 
