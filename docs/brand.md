@@ -49,8 +49,13 @@ excepción: es una versión **simplificada** (solo la pieza sobre el tile
 
 La animación de marca (el marco se dibuja y la pieza entra a encajar, con un
 rebote de resorte) es **opt-in**: vive en el hero de la portada, donde la
-metáfora tiene que contar algo en vez de repetir el nombre. En el header
-(26 px) sería ruido.
+metáfora tiene que contar algo. En el header (26 px) sería ruido.
+
+En el hero el símbolo **va siempre acompañado del nombre**: el símbolo cuenta
+la metáfora ("la pieza que encaja") y el nombre la firma. Los dos entran
+animados —el símbolo se dibuja y el nombre letra por letra, con el mismo
+resorte del titular— y forman un solo bloque compuesto, no dos cosas
+separadas por un vacío.
 
 Las reglas de marca se respetan en las dos situaciones:
 
@@ -71,6 +76,13 @@ vacantes"). Reglas:
   firmado por alguien que no lo firmó;
 - la rotación es decorativa: para lectores de pantalla hay una versión fija,
   y con movimiento reducido la frase se queda quieta;
+- la frase tiene que leerse de un vistazo: va en `--text-display-sm` (36 px),
+  en peso 600 y con el filete de `--color-action` en `--border-width-heavy`.
+  El titular sigue siendo lo más grande de la portada, pero la frase ya no es
+  un pie de foto;
+- la rotación va a **6 s**: a 3,6 s las frases no se alcanzaban a leer. El alto
+  del bloque se reserva por líneas (dos en escritorio, tres en móvil) para que
+  el hero no salte al cambiar de frase;
 - van en español neutro (tú, sin voseo), como el resto de la portada.
 
 ### Reglas de uso
