@@ -19,6 +19,14 @@
 
 	$: audit = $auditStore;
 
+	/**
+	 * El CTA solo se habilita cuando hay CV para auditar. Antes el botón
+	 * estaba activo siempre y el error ("adjunta un PDF") salía después del
+	 * clic: el usuario leía un botón que no hacía nada, en vez de un botón que
+	 * todavía no puede pulsarse. La pista de abajo explica por qué.
+	 */
+	$: canSubmit = mode === 'pdf' ? cvFile !== null : cvText.trim().length > 0;
+
 	function formatSize(bytes: number): string {
 		if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -104,6 +112,7 @@
 		<div>
 			<h1 class="page-header__title">{$_('audit.heading')}</h1>
 			<p class="page-header__intro">{$_('audit.intro')}</p>
+			<p class="audit__you-get">{$_('audit.youGet')}</p>
 		</div>
 	</header>
 
@@ -113,7 +122,10 @@
 			<button
 				type="button"
 				role="tab"
+				id="audit-mode-pdf"
 				aria-selected={mode === 'pdf'}
+				aria-controls="audit-cv-panel"
+				class="audit__mode"
 				class:active={mode === 'pdf'}
 				on:click={() => setMode('pdf')}
 			>
@@ -122,7 +134,10 @@
 			<button
 				type="button"
 				role="tab"
+				id="audit-mode-text"
 				aria-selected={mode === 'text'}
+				aria-controls="audit-cv-panel"
+				class="audit__mode"
 				class:active={mode === 'text'}
 				on:click={() => setMode('text')}
 			>
@@ -130,9 +145,14 @@
 			</button>
 		</div>
 
+		<div
+			class="audit__cv-panel"
+			id="audit-cv-panel"
+			role="tabpanel"
+			aria-labelledby={mode === 'pdf' ? 'audit-mode-pdf' : 'audit-mode-text'}
+		>
 		{#if mode === 'pdf'}
 			<div class="audit__file">
-				<label class="audit__file-button" for="audit-cv-file">{$_('audit.fileLabel')}</label>
 				<input
 					id="audit-cv-file"
 					class="audit__file-input"
@@ -140,6 +160,7 @@
 					accept=".pdf,application/pdf"
 					on:change={handleFileChange}
 				/>
+				<label class="audit__file-button" for="audit-cv-file">{$_('audit.fileLabel')}</label>
 				{#if cvFile}
 					<p class="audit__file-meta">
 						{cvFile.name} · {formatSize(cvFile.size)}
@@ -155,6 +176,7 @@
 				<textarea rows="8" bind:value={cvText} placeholder={$_('audit.cvPlaceholder')} />
 			</label>
 		{/if}
+		</div>
 
 		<section class="audit__jd">
 			<button
@@ -185,9 +207,13 @@
 				</p>
 			{/if}
 
-			<button type="submit" disabled={audit.status === 'loading'}>
+			<button type="submit" disabled={audit.status === 'loading' || !canSubmit}>
 				{audit.status === 'loading' ? $_('audit.submitting') : $_('audit.submit')}
 			</button>
+
+			{#if !canSubmit && audit.status !== 'loading'}
+				<p class="audit__hint">{$_('audit.ctaHint')}</p>
+			{/if}
 		</form>
 	{:else if audit.result}
 		<section class="audit__result">
@@ -289,35 +315,46 @@
 		gap: var(--space-4);
 	}
 
+	/* Segmented control: el modo activo tiene que verse.
+	   Antes las dos pestañas quedaban idénticas: la regla genérica de "todo
+	   botón es acción" venía después en el archivo y ganaba por orden de
+	   fuente, así que las dos salían con el color de marca y nadie sabía si
+	   estaba subiendo un PDF o pegando texto. */
 	.audit__modes {
-		display: flex;
-		gap: var(--space-2);
-	}
-
-	/* Mode switch: a control, so it gets clay. */
-	.audit__form .audit__modes button {
-		padding: var(--space-2) var(--space-4);
+		display: inline-flex;
+		align-self: flex-start;
+		gap: var(--space-1);
+		padding: var(--space-1);
 		border: var(--border-width) solid var(--color-line);
 		border-radius: var(--radius-card);
 		background: var(--clay-fill);
-		color: var(--color-ink);
+	}
+
+	.audit__form .audit__modes button.audit__mode {
+		padding: var(--space-2) var(--space-4);
+		border: var(--border-width) solid transparent;
+		border-radius: var(--radius-control);
+		background: transparent;
+		box-shadow: none;
+		color: var(--color-ink-muted);
 		font-weight: 600;
+		font-size: var(--text-sm);
 		cursor: pointer;
-		box-shadow: var(--clay-raised);
-		transition: box-shadow var(--duration-fast) var(--ease-standard);
+		transition:
+			background-color var(--duration-fast) var(--ease-standard),
+			color var(--duration-fast) var(--ease-standard);
 	}
 
-	.audit__form .audit__modes button:hover {
-		box-shadow: var(--clay-lifted);
+	.audit__form .audit__modes button.audit__mode:hover {
+		color: var(--color-ink-strong);
 	}
 
-	.audit__form .audit__modes button:focus-visible {
-		box-shadow: var(--clay-focus-ring), var(--clay-raised);
+	.audit__form .audit__modes button.audit__mode:focus-visible {
+		box-shadow: var(--clay-focus-ring);
 		outline: none;
 	}
 
-	.audit__form .audit__modes button.active {
-		border-color: var(--color-action);
+	.audit__form .audit__modes button.audit__mode.active {
 		background: var(--color-action);
 		color: var(--color-on-action);
 	}
@@ -328,14 +365,26 @@
 		gap: var(--space-2);
 	}
 
+	/* El input nativo se oculta pero NO se saca del árbol de accesibilidad:
+	   con display:none el teclado no alcanza el control y nadie puede abrir
+	   el explorador de archivos. Se oculta con la técnica sr-only y el anillo
+	   de foco se pinta en el label. */
 	.audit__file-input {
-		display: none;
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
 	}
 
 	.audit__file-button {
 		align-self: flex-start;
 		padding: var(--space-2) var(--space-4);
-		border: var(--border-width) dashed var(--color-line);
+		border: var(--border-width) dashed var(--color-line-strong);
 		border-radius: var(--radius-card);
 		background: var(--clay-fill);
 		color: var(--color-ink);
@@ -343,6 +392,11 @@
 		cursor: pointer;
 		box-shadow: var(--clay-raised);
 		transition: box-shadow var(--duration-fast) var(--ease-standard);
+	}
+
+	.audit__file-input:focus-visible + .audit__file-button {
+		box-shadow: var(--clay-focus-ring), var(--clay-raised);
+		outline: none;
 	}
 
 	.audit__file-button:hover {
@@ -408,10 +462,11 @@
 		box-shadow: var(--clay-lifted);
 	}
 
-	/* El toggle de la vacante opcional NO es un botón de acción: es una
-	   pista. Sin el `:not()`, la regla de abajo (más específica) lo pintaba
-	   del color de marca y competía con el CTA real de la página. */
-	.audit__form button:not(.audit__jd-toggle),
+	/* Solo los botones que SON acción llevan el tratamiento de acción.
+	   Antes la regla era "todo botón salvo el toggle de la vacante", y eso
+	   pintaba de color de marca también a las pestañas de modo y al botón de
+	   reintento del error. */
+	.audit__form button[type='submit'],
 	.audit__capture-form button {
 		align-self: flex-start;
 		padding: var(--space-2) var(--space-4);
@@ -425,19 +480,19 @@
 		transition: box-shadow var(--duration-fast) var(--ease-standard);
 	}
 
-	.audit__form button:not(.audit__jd-toggle):hover:not(:disabled),
+	.audit__form button[type='submit']:hover:not(:disabled),
 	.audit__capture-form button:hover:not(:disabled) {
 		background: var(--color-accent-hover);
 		box-shadow: var(--clay-lifted);
 	}
 
-	.audit__form button:not(.audit__jd-toggle):focus-visible,
+	.audit__form button[type='submit']:focus-visible,
 	.audit__capture-form button:focus-visible {
 		box-shadow: var(--clay-focus-ring), var(--clay-raised);
 		outline: none;
 	}
 
-	.audit__form button:disabled,
+	.audit__form button[type='submit']:disabled,
 	.audit__capture-form button:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
@@ -446,6 +501,20 @@
 	.audit__error {
 		margin: 0;
 		color: var(--color-danger);
+		font-size: var(--text-sm);
+	}
+
+	/* Pista bajo el CTA: por qué todavía no se puede enviar. Sin ella el
+	   botón deshabilitado se lee como una avería. */
+	.audit__hint {
+		margin: 0;
+		color: var(--color-ink-muted);
+		font-size: var(--text-sm);
+	}
+
+	.audit__you-get {
+		margin: var(--space-2) 0 0;
+		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
 	}
 

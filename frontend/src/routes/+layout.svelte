@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { setupI18n } from '$i18n/index';
 	import LanguageToggle from '$components/LanguageToggle.svelte';
+	import ThemeToggle from '$components/ThemeToggle.svelte';
 	import Logo from '$components/Logo.svelte';
 	import { page } from '$app/stores';
 	import { _ } from 'svelte-i18n';
@@ -27,12 +28,23 @@
 	 */
 	const LEGAL_PATHS = ['/terms', '/privacy', '/cookies'];
 
+	/**
+	 * Las pantallas de acceso (login / signup) no son páginas de marketing: la
+	 * tarea es escribir un email, no recorrer un producto. Por eso comparten
+	 * un pie compacto (legales en una línea) en vez del pie de cuatro columnas,
+	 * y su contenido va centrado verticalmente en vez de pegado arriba con un
+	 * vacío debajo. El mismo formulario, sin el ruido de alrededor.
+	 */
+	const AUTH_PATHS = ['/login', '/signup'];
+
 	$: isMarketing =
 		pathname === '/login' ||
 		pathname === '/signup' ||
 		pathname === '/audit' ||
 		LEGAL_PATHS.some((p) => pathname.startsWith(p)) ||
 		(pathname === '/' && !$isAuthenticated);
+
+	$: isAuth = AUTH_PATHS.some((p) => pathname.startsWith(p));
 
 	const year = new Date().getFullYear();
 </script>
@@ -52,15 +64,26 @@
 
 			<div class="marketing__actions">
 				<LanguageToggle />
+				<ThemeToggle surface="marketing" />
 				<a class="marketing__login" href="/login">{$_('marketing.nav.login')}</a>
 				<a class="btn btn--primary" href="/signup">{$_('marketing.nav.signup')}</a>
 			</div>
 		</header>
 
-		<main class="marketing__main">
+		<main class="marketing__main" class:marketing__main--auth={isAuth}>
 			<slot />
 		</main>
 
+		{#if isAuth}
+			<footer class="marketing__footer marketing__footer--compact">
+				<nav class="marketing__footer-compact-legal" aria-label={$_('marketing.footer.legal')}>
+					<a href="/privacy">{$_('marketing.footer.privacy')}</a>
+					<a href="/terms">{$_('marketing.footer.terms')}</a>
+					<a href="/cookies">{$_('marketing.footer.cookies')}</a>
+				</nav>
+				<p class="marketing__footer-rights">{$_('marketing.footer.rights', { values: { year } })}</p>
+			</footer>
+		{:else}
 		<footer class="marketing__footer">
 			<div class="marketing__footer-grid">
 				<div class="marketing__footer-brand">
@@ -97,6 +120,7 @@
 				{$_('marketing.footer.rights', { values: { year } })}
 			</p>
 		</footer>
+		{/if}
 	</div>
 {:else}
 	<div class="app-shell" data-surface="app">
@@ -152,6 +176,7 @@
 					href="/billing">{$_('app.nav.billing')}</a
 				>
 				<LanguageToggle />
+				<ThemeToggle surface="app" />
 				{#if $isAuthenticated}
 					<button
 						type="button"
@@ -269,6 +294,53 @@
 		max-width: var(--layout-marketing-max);
 		margin: 0 auto;
 		padding: 0 var(--space-6);
+	}
+
+	/* Acceso: el formulario va al centro óptico de la pantalla, no pegado al
+	   borde superior con el resto vacío debajo. */
+	.marketing__main--auth {
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		padding-block: var(--space-8);
+	}
+
+	/* Pie de una línea para las pantallas de acceso: los legales y el
+	   copyright alcanzan. Nada de cuatro columnas en una pantalla cuya tarea
+	   es escribir un correo. */
+	.marketing__footer--compact {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3) var(--space-5);
+		padding: var(--space-4) var(--space-6);
+		border-top: var(--border-width) solid var(--color-line);
+		background: var(--color-canvas);
+		font-size: var(--text-xs);
+		color: var(--color-ink-muted);
+	}
+
+	.marketing__footer-compact-legal {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-4);
+	}
+
+	.marketing__footer-compact-legal a {
+		color: var(--color-ink-muted);
+	}
+
+	.marketing__footer-compact-legal a:hover {
+		color: var(--color-ink);
+		text-decoration: none;
+	}
+
+	.marketing__footer--compact .marketing__footer-rights {
+		max-width: none;
+		margin: 0;
+		padding-top: 0;
+		border-top: none;
 	}
 
 	.marketing__footer {

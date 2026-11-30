@@ -388,19 +388,26 @@
 		box-shadow: var(--clay-raised);
 	}
 
+	/* Las tarjetas de oferta se tiñen con el estado del match. El fondo
+	   PALE estaba escrito a mano (`#dcfce7`) porque el token que se pedía
+	   (`--color-success-bg`) no existe: el real es `--color-success-muted`.
+	   Con el literal, en el material oscuro de la app quedaba un texto verde
+	   claro sobre un fondo verde pálido — ilegible. Con los tokens, el chip
+	   se tiñe del mismo tono en los dos materiales, y el contraste de cada
+	   par ya está medido en `contrast.test.ts`. */
 	:global(.score--high) {
-		background: var(--color-success-bg, #dcfce7);
-		color: var(--color-success, #16a34a);
+		background: var(--color-success-muted);
+		color: var(--color-success);
 	}
 
 	:global(.score--mid) {
-		background: var(--color-warning-bg, #fef9c3);
-		color: var(--color-warning, #ca8a04);
+		background: var(--color-warning-muted);
+		color: var(--color-warning);
 	}
 
 	:global(.score--low) {
-		background: var(--color-error-bg, #fee2e2);
-		color: var(--color-error, #dc2626);
+		background: var(--color-danger-muted);
+		color: var(--color-danger);
 	}
 
 	.offer-card__snippet {

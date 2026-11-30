@@ -45,6 +45,22 @@ En el header, el marco va en `--color-ink-strong` y la pieza en
 excepción: es una versión **simplificada** (solo la pieza sobre el tile
 índigo) porque a 16 px el marco y la pieza se embarrian.
 
+### La marca se mueve
+
+La animación de marca (el marco se dibuja y la pieza entra a encajar, con un
+rebote de resorte) es **opt-in**: vive en el hero de la portada, donde la
+metáfora tiene que contar algo en vez de repetir el nombre. En el header
+(26 px) sería ruido.
+
+Las reglas de marca se respetan en las dos situaciones:
+
+- la pieza **nunca** queda del tamaño del hueco — se acerca, se asienta y para;
+- el trazo **nunca** se estira ni se rota: solo se dibuja;
+- las duraciones salen de los tokens de movimiento, así que
+  `prefers-reduced-motion` apaga la animación y la marca aparece ya encajada
+  (colapsar a `0.01ms`, no a `0`: una transición de 0 s nunca dispara
+  `transitionend`).
+
 ### Reglas de uso
 
 - **El color de la pieza lo pone `--color-action`**, no el de la marca. En
@@ -67,6 +83,28 @@ Los tokens viven en `frontend/src/app.css` (canónico) y
 `frontend/src/lib/tokens/colors.ts` (registro tipado). El test de paridad
 `tokens.test.ts` exige que sean **byte-idénticos**, y `contrast.test.ts`
 recalcula todos los pares WCAG desde esos hex en cada `vitest`.
+
+### Dos materiales, un interruptor
+
+eptus tiene dos materiales: el **claro editorial** (la portada) y el **oscuro
+instrumentado** (la app). Son dos bloques de tokens, no dos preferencias del
+sistema. El interruptor de tema **no agrega un tercer material**: usa el
+oscuro que ya existe.
+
+| Estado | Portada | App |
+|---|---|---|
+| sin preferencia (lo normal) | clara | oscura |
+| tema oscuro elegido | oscura | oscura |
+| tema claro elegido | clara | clara |
+
+El atributo `data-theme` va en `<html>` y la paleta oscura se aplica al
+elemento raíz, para que también el fondo de la página sea oscuro y no quede
+un halo claro alrededor. Un script inline en `app.html` lo escribe **antes
+del primer pintado**: sin eso la portada en oscuro parpadea en claro mientras
+Svelte hidrata.
+
+Los dos materiales comparten la misma regla de marca: la pieza del logo usa
+`--color-action`, y ese token ya se invierte solo en oscuro.
 
 ### Tokens de marca (light)
 

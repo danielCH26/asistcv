@@ -152,6 +152,36 @@ describe('home — resolución del perfil propio antes del match', () => {
 	});
 });
 
+describe('home — encabezado y estado vacío', () => {
+	it('sin CV muestra el estado vacío con su CTA', async () => {
+		vi.mocked(apiClient.listCvs).mockResolvedValue([]);
+
+		render(HomePage);
+
+		await waitFor(() => {
+			expect(screen.getByTestId('home-no-profile')).toBeTruthy();
+		});
+
+		const panel = screen.getByTestId('home-no-profile');
+		expect(within(panel).getByRole('link', { name: /configura tu perfil/i })).toBeTruthy();
+	});
+
+	it('la etiqueta del campo no repite el título de la página', async () => {
+		vi.mocked(apiClient.listCvs).mockResolvedValue([]);
+
+		render(HomePage);
+
+		await waitFor(() => {
+			expect(screen.getByTestId('home-no-profile')).toBeTruthy();
+		});
+
+		const heading = screen.getByRole('heading', { level: 1 }).textContent?.trim();
+		const label = document.querySelector('label[for="jd-text"]') as HTMLLabelElement;
+		expect(label).toBeTruthy();
+		expect(label.textContent?.trim()).not.toBe(heading);
+	});
+});
+
 function getProfileId(): number | null {
 	let value: number | null = null;
 	const unsubscribe = profileStore.subscribe((v) => (value = v));

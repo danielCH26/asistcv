@@ -89,6 +89,40 @@ describe('audit page — upload de PDF (default)', () => {
 	});
 });
 
+describe('audit page — estado del selector de modo y del CTA', () => {
+	it('marca un único modo como activo', async () => {
+		render(AuditPage);
+
+		const tabs = screen.getAllByRole('tab');
+		expect(tabs).toHaveLength(2);
+		const [pdf, text] = tabs;
+
+		expect(pdf.getAttribute('aria-selected')).toBe('true');
+		expect(text.getAttribute('aria-selected')).toBe('false');
+		expect(pdf.className).toContain('active');
+
+		await fireEvent.click(text);
+
+		expect(text.getAttribute('aria-selected')).toBe('true');
+		expect(pdf.getAttribute('aria-selected')).toBe('false');
+		expect(text.className).toContain('active');
+		expect(pdf.className).not.toContain('active');
+	});
+
+	it('el CTA no se habilita hasta que hay un CV', async () => {
+		render(AuditPage);
+
+		const submit = screen.getByRole('button', { name: /auditar mi cv/i }) as HTMLButtonElement;
+		expect(submit.disabled).toBe(true);
+		// Y hay una pista que explica por qué.
+		expect(screen.getByText(/adjunta un pdf o pega el texto de tu cv/i)).toBeTruthy();
+
+		await selectPdf();
+
+		await waitFor(() => expect(submit.disabled).toBe(false));
+	});
+});
+
 describe('audit page — JD opcional', () => {
 	it('la sección de JD está colapsada por defecto', async () => {
 		render(AuditPage);

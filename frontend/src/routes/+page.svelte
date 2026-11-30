@@ -121,23 +121,34 @@
 	<Landing />
 {:else}
 	<section class="home">
-		<header class="home__intro">
-			<h1>{$_('home.heading')}</h1>
-			<p>{$_('home.intro')}</p>
-			{#if $profileStore !== null}
-				<p class="home__profile">
-					{$_('home.profileLabel')}: <strong>#{$profileStore}</strong>
-				</p>
-			{:else if cvState === 'none'}
-				<p class="home__profile" data-testid="home-no-profile">
-					{$_('home.profileMissing')}
-					<a href="/profile">{$_('home.profileMissingCta')}</a>
-				</p>
-			{/if}
-			{#if usageLabel()}
-				<p class="home__usage">{usageLabel()}</p>
-			{/if}
+		<header class="page-header">
+			<div>
+				<h1 class="page-header__title">{$_('home.heading')}</h1>
+				<p class="page-header__intro">{$_('home.intro')}</p>
+			</div>
+			<div class="home__meta">
+				{#if $profileStore !== null}
+					<p class="home__profile">
+						{$_('home.profileLabel')}: <strong>#{$profileStore}</strong>
+					</p>
+				{/if}
+				{#if usageLabel()}
+					<p class="home__usage">{usageLabel()}</p>
+				{/if}
+			</div>
 		</header>
+
+		{#if cvState === 'none' && $profileStore === null}
+			<!-- Sin CV no hay match posible: el match crea el perfil desde el CV
+			   (ensureProfile) y sin CV lanza NO_CV. En vez de dejar el
+			   formulario ahí para que falle al enviar, se dice qué falta y se
+			   da el paso siguiente. -->
+			<section class="empty-state home__no-profile" data-testid="home-no-profile">
+				<h2>{$_('home.noProfileTitle')}</h2>
+				<p>{$_('home.noProfileBody')}</p>
+				<a class="home__no-profile-cta" href="/profile">{$_('home.profileMissingCta')}</a>
+			</section>
+		{/if}
 
 		<JdForm on:submit={handleSubmit} loading={$analysisStore.status === 'loading'} />
 
@@ -180,15 +191,42 @@
 		gap: var(--space-5);
 	}
 
-	.home__intro h1 {
-		margin: 0 0 var(--space-2);
-		font-size: var(--text-2xl);
-		color: var(--color-ink-strong);
+	.home__meta {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: var(--space-1);
+		text-align: right;
 	}
 
-	.home__intro p {
-		margin: 0 0 var(--space-2);
-		color: var(--color-ink-muted);
+	/* Estado vacío con CTA: sin CV no hay match posible, así que en vez de
+	   dejar el formulario ahí para que falle, se explica qué falta. */
+	.home__no-profile p {
+		max-width: 44ch;
+		margin: 0;
+	}
+
+	.home__no-profile-cta {
+		padding: var(--space-2) var(--space-4);
+		border: var(--border-width) solid transparent;
+		border-radius: var(--radius-control);
+		background: var(--color-action);
+		color: var(--color-on-action);
+		font-weight: 600;
+		font-size: var(--text-sm);
+		text-decoration: none;
+		box-shadow: var(--clay-raised);
+		transition: box-shadow var(--duration-fast) var(--ease-standard);
+	}
+
+	.home__no-profile-cta:hover {
+		text-decoration: none;
+		box-shadow: var(--clay-lifted);
+	}
+
+	.home__no-profile-cta:focus-visible {
+		box-shadow: var(--clay-focus-ring), var(--clay-raised);
+		outline: none;
 	}
 
 	/* Match → adapt is the product's natural next step: the CTA rides the

@@ -51,9 +51,19 @@ repo (precedente de #54: el vocabulario shipped es la fuente de verdad):
 
 ## Dark theme
 
-Cada token con override dark está en el bloque
-`@media (prefers-color-scheme: dark)` de `app.css`, con el racional por
-línea. Los accent steps se invierten (hover aclara, pressed oscurece)
+El material oscuro **no** es un `@media (prefers-color-scheme: dark)`: eptus
+tiene dos superficies, no dos preferencias del sistema. El bloque oscuro de
+`app.css` es uno solo y lo comparten dos superficies:
+
+| Superficie | Selector | Cuándo aplica |
+|---|---|---|
+| La app | `html:not([data-theme='light']) [data-surface='app']` | siempre, salvo que la persona elija explícitamente el tema claro |
+| La portada en modo oscuro | `html[data-theme='dark']` | cuando la persona elige el tema oscuro |
+
+El atributo `data-theme` va en `<html>` y tiene tres estados: ausente (sin
+preferencia: portada clara, app oscura), `light` y `dark`. No hay una tercera
+paleta que mantener: el interruptor decide **qué** material se aplica, no
+**dónde`. Los accent steps se invierten (hover aclara, pressed oscurece)
 porque en dark el contraste viene de luminancia sobre la superficie:
 
 | Token | Dark | Label | Ratio |

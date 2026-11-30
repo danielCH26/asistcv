@@ -13,9 +13,15 @@
        casi ausentes, etiquetas en monoespaciada. Es donde se trabaja: pegar
        una vacante, ver el score, adaptar el CV.
 
-   La diferencia NO es un interruptor de tema: son dos materiales distintos,
-   y por eso viven en dos bloques de tokens (`[data-surface='app']` sobre el
-   `:root`) en vez de en un `@media (prefers-color-scheme)`.
+   La diferencia NO es un `@media (prefers-color-scheme)`: son dos materiales
+   distintos, y por eso viven en dos bloques de tokens (`[data-surface='app']`
+   sobre el `:root`) en vez de en una preferencia del sistema.
+
+   EL INTERRUPTOR DE TEMA no agrega un tercer material: usa el oscuro que ya
+   existe. La portada (editorial) puede pasar a oscuro y la app puede pasar a
+   claro, pero el oscuro es SIEMPRE el mismo bloque de tokens — el de la app.
+   Ver el bloque de la superficie oscura, más abajo, para el selector
+   combinado.
 
    El color de marca es el mismo en las dos: índigo #4f46e5, con neutros
    fríos. Lo que cambia es el entorno — y con él, cuánto contraste hay que
@@ -290,18 +296,36 @@
 }
 
 /* =============================================================================
-   APP — la superficie instrumentada
+   EL MATERIAL OSCURO — la app, y el modo oscuro de la portada
    -----------------------------------------------------------------------------
-   Oscura siempre, no "oscura si el sistema lo pide". Es una decisión de
+   Oscuro siempre, no "oscuro si el sistema lo pide". Es una decisión de
    producto: la app es una herramienta de trabajo y se usa de noche tanto
    como de día; el material no cambia con la hora.
+
+   Este bloque es UNO, no dos, y lo comparten dos superficies:
+
+     · LA APP — `html:not([data-theme='light']) [data-surface='app']`.
+       El material oscuro es su material por defecto. Si la persona elige
+       explícitamente el tema claro, la app deja de heredar este bloque y
+       toma el claro de `:root` — que es el mismo material editorial de la
+       portada.
+
+     · EL MODO OSCURO DE LA PORTADA — `html[data-theme='dark']`.
+       El mismo bloque, aplicado al elemento raíz, para que también el
+       `background` de `body` sea oscuro y no quede un halo claro alrededor
+       de la página oscura.
+
+   Lo que decide el interruptor es QUÉ material se aplica, no DÓNDE: por eso
+   no hay una tercera paleta que mantener ni un segundo registro tipado. El
+   registro de `src/lib/tokens/colors.ts` sigue siendo el mismo.
 
    Se aplica con `data-surface="app"` en el contenedor raíz del shell. Todo lo
    que está dentro hereda los tokens, así que los componentes no cambian:
    leen `var(--color-*)` y reciben el material de la superficie en la que
    están.
    ========================================================================== */
-[data-surface='app'] {
+html[data-theme='dark'],
+html:not([data-theme='light']) [data-surface='app'] {
 	color-scheme: dark;
 
 	/* --- LAYER 3: paleta, re-apuntada no re-elegida -----------------------

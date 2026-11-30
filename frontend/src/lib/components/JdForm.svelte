@@ -6,11 +6,15 @@
 	export let loading = false;
 	export let minChars = 50;
 	/**
-	 * Copy keys are injectable so a host page can scope the intro text without
-	 * changing the home page's wording. Defaults keep the original behaviour.
+	 * La tarjeta es un CAMPO, no la página: el H1 y la bajada viven en el
+	 * encabezado de la pantalla. Antes esta tarjeta repetía el mismo título
+	 * y la misma frase que ya estaban justo arriba, y en pantalla se leían
+	 * dos veces seguidas.
+	 *
+	 * Copy keys son inyectables para que otra página pueda acotar el texto.
 	 */
-	export let headingKey = 'home.heading';
-	export let introKey = 'home.intro';
+	export let headingKey = 'form.jdLabel';
+	export let introKey: string | null = null;
 
 	const dispatch = createEventDispatcher<{ submit: { jdText: string } }>();
 
@@ -38,7 +42,9 @@
 
 <form class="jd-form" on:submit={handleSubmit} novalidate>
 	<label class="jd-form__label" for="jd-text">{$_(headingKey)}</label>
-	<p class="jd-form__intro">{$_(introKey)}</p>
+	{#if introKey}
+		<p class="jd-form__intro">{$_(introKey)}</p>
+	{/if}
 
 	<textarea
 		id="jd-text"
@@ -75,10 +81,11 @@
 		padding: var(--space-5);
 	}
 
+	/* Etiqueta de campo, no título de página. */
 	.jd-form__label {
-		font-size: var(--text-lg);
+		font-size: var(--text-sm);
 		font-weight: 600;
-		color: var(--color-ink-strong);
+		color: var(--color-ink-muted);
 	}
 
 	.jd-form__intro {

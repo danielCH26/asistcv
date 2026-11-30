@@ -6,6 +6,25 @@
 		<meta name="description" content="eptus — tu perfil contra la vacante" />
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" />
 		<title>eptus</title>
+		<script>
+			// El tema va ANTES del primer pintado: sin esto la portada en
+			// oscuro parpadea en claro mientras Svelte hidrata. Es el mismo
+			// dato que lee `src/lib/stores/theme.ts`.
+			//
+			// SIN atributo = SIN PREFERENCIA, que no es lo mismo que "claro":
+			// en ese estado la portada es clara y la app es oscura, cada una
+			// con su material. Solo se escribe el atributo cuando la persona
+			// eligió uno explícitamente.
+			try {
+				var stored = localStorage.getItem('asistcv.theme');
+				if (stored === 'light' || stored === 'dark') {
+					document.documentElement.setAttribute('data-theme', stored);
+				}
+			} catch (error) {
+				// localStorage bloqueado (modo privado): se queda el tema por
+				// defecto. No es motivo para romper la pagina.
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

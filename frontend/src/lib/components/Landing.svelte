@@ -15,6 +15,8 @@
 	import { _, json, locale } from 'svelte-i18n';
 	import { apiClient } from '$api/client';
 	import type { Plan } from '$api/types';
+	import Logo from '$components/Logo.svelte';
+	import MomentArt from '$components/MomentArt.svelte';
 
 	let plans: Plan[] = [];
 
@@ -80,27 +82,66 @@
 
 	const faqs = ['q1', 'q2', 'q3', 'q4'] as const;
 	const steps = ['one', 'two', 'three'] as const;
+
+	/**
+	 * Los tres momentos de la sección de personas.
+	 *
+	 * Son figuras ilustradas, no personas reales con citas: eptus vende
+	 * "coincidencia honesta, sin adornos", y una foto con un testimonio
+	 * inventado sería el adorno exacto que la marca no vende. Lo que se
+	 * ilustra es lo que eptus le hace a la persona que llega.
+	 */
+	const people = [
+		{ key: 'cv', variant: 'cv' },
+		{ key: 'match', variant: 'match' },
+		{ key: 'offer', variant: 'offer' }
+	] as const;
 </script>
 
 <section class="landing">
 	<!-- ===================== HERO ===================== -->
 	<header class="hero">
-		<p class="eyebrow">{$_('marketing.hero.kicker')}</p>
-		<h1>
-			{$_('marketing.hero.title')}
-			<em>{$_('marketing.hero.accent')}</em>
-		</h1>
-		<p class="hero__subtitle">{$_('marketing.hero.subtitle')}</p>
-		<div class="hero__actions">
-			<a class="btn btn--primary" href="/signup">{$_('marketing.hero.ctaPrimary')}</a>
-			<a class="btn btn--ghost" href="#planes">{$_('marketing.hero.ctaSecondary')}</a>
+		<!-- La marca, grande y viva: acá la metáfora ("la pieza que encaja")
+		     tiene que contar algo, no repetir el nombre. -->
+		<div class="hero__mark">
+			<Logo size={96} animated />
 		</div>
-		<ul class="hero__trust">
-			<li>{$_('marketing.hero.trust1')}</li>
-			<li>{$_('marketing.hero.trust2')}</li>
-			<li>{$_('marketing.hero.trust3')}</li>
-		</ul>
+
+		<div class="hero__copy">
+			<p class="eyebrow">{$_('marketing.hero.kicker')}</p>
+			<h1>
+				{$_('marketing.hero.title')}
+				<em>{$_('marketing.hero.accent')}</em>
+			</h1>
+			<p class="hero__subtitle">{$_('marketing.hero.subtitle')}</p>
+			<div class="hero__actions">
+				<a class="btn btn--primary" href="/signup">{$_('marketing.hero.ctaPrimary')}</a>
+				<a class="btn btn--ghost" href="#planes">{$_('marketing.hero.ctaSecondary')}</a>
+			</div>
+			<ul class="hero__trust">
+				<li>{$_('marketing.hero.trust1')}</li>
+				<li>{$_('marketing.hero.trust2')}</li>
+				<li>{$_('marketing.hero.trust3')}</li>
+			</ul>
+		</div>
 	</header>
+
+	<!-- ===================== PERSONAS ===================== -->
+	<section class="section people" id="personas">
+		<h2 class="section__title">{$_('marketing.people.heading')}</h2>
+		<p class="section__subtitle">{$_('marketing.people.subtitle')}</p>
+		<ul class="people__grid">
+			{#each people as moment}
+				<li class="people__item">
+					<div class="people__art">
+						<MomentArt variant={moment.variant} />
+					</div>
+					<h3>{$_(`marketing.people.${moment.key}.title`)}</h3>
+					<p>{$_(`marketing.people.${moment.key}.body`)}</p>
+				</li>
+			{/each}
+		</ul>
+	</section>
 
 	<!-- ===================== PASOS ===================== -->
 	<section class="section" id="como-funciona">
@@ -195,8 +236,78 @@
 
 	/* --- Hero --------------------------------------------------------------- */
 	.hero {
+		display: grid;
+		grid-template-columns: 1fr;
+		align-items: center;
+		gap: var(--space-7);
 		padding: var(--space-9) 0 var(--space-8);
+	}
+
+	/* En pantallas anchas la marca ocupa su propia columna —la del ancho de
+	   la marca, no media pantalla—: así la marca y el titular forman un solo
+	   bloque compuesto en vez de dos cosas separadas por un vacío. */
+	@media (min-width: 880px) {
+		.hero {
+			grid-template-columns: auto minmax(0, 1fr);
+			gap: var(--space-9);
+		}
+	}
+
+	.hero__copy {
 		max-width: 46rem;
+	}
+
+	.hero__mark {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: fit-content;
+		padding: var(--space-5);
+		background: var(--color-surface);
+		border: var(--border-width) solid var(--color-line);
+		border-radius: var(--radius-panel);
+		box-shadow: var(--clay-raised);
+		color: var(--color-ink-strong);
+	}
+
+	/* La entrada del hero: la marca y el texto suben escalonados. Las
+	   duraciones salen de los tokens de movimiento, así que el bloque de
+	   `prefers-reduced-motion` las colapsa y la portada aparece ya lista. */
+	.hero__mark,
+	.hero__copy > * {
+		animation: hero-rise calc(var(--duration-slow) * 1.4) var(--ease-out) backwards;
+	}
+
+	.hero__copy > *:nth-child(1) {
+		animation-delay: calc(var(--duration-slow) * 0.2);
+	}
+
+	.hero__copy > *:nth-child(2) {
+		animation-delay: calc(var(--duration-slow) * 0.4);
+	}
+
+	.hero__copy > *:nth-child(3) {
+		animation-delay: calc(var(--duration-slow) * 0.6);
+	}
+
+	.hero__copy > *:nth-child(4) {
+		animation-delay: calc(var(--duration-slow) * 0.8);
+	}
+
+	.hero__copy > *:nth-child(5) {
+		animation-delay: calc(var(--duration-slow) * 1);
+	}
+
+	@keyframes hero-rise {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	.hero h1 {
@@ -337,6 +448,46 @@
 	}
 
 	.features__item p {
+		margin: 0;
+		color: var(--color-ink-muted);
+		font-size: var(--text-sm);
+		line-height: var(--leading-relaxed);
+	}
+
+	/* --- Personas ------------------------------------------------------------ */
+	.people__grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: var(--space-5);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.people__item {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		padding: var(--space-4);
+		background: var(--color-surface);
+		border: var(--border-width) solid var(--color-line);
+		border-radius: var(--radius-card-lg);
+		box-shadow: var(--clay-raised);
+	}
+
+	.people__art {
+		overflow: hidden;
+		border-radius: var(--radius-card);
+	}
+
+	.people__item h3 {
+		margin: 0;
+		font-size: var(--text-lg);
+		letter-spacing: var(--tracking-tight);
+		color: var(--color-ink-strong);
+	}
+
+	.people__item p {
 		margin: 0;
 		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
