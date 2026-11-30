@@ -61,6 +61,18 @@ Las reglas de marca se respetan en las dos situaciones:
   (colapsar a `0.01ms`, no a `0`: una transición de 0 s nunca dispara
   `transitionend`).
 
+### La voz del hero: el problema, no el testimonio
+
+El hero rota cinco frases que describen **la problemática que eptus
+resuelve** ("40 postulaciones y ninguna certeza", "El mismo CV para todas las
+vacantes"). Reglas:
+
+- describen el problema real de quien busca empleo, nunca un testimonio
+  firmado por alguien que no lo firmó;
+- la rotación es decorativa: para lectores de pantalla hay una versión fija,
+  y con movimiento reducido la frase se queda quieta;
+- van en español neutro (tú, sin voseo), como el resto de la portada.
+
 ### Reglas de uso
 
 - **El color de la pieza lo pone `--color-action`**, no el de la marca. En

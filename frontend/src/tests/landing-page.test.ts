@@ -49,9 +49,64 @@ describe('portada — la marca y las personas', () => {
 		expect(text).not.toMatch(/[""«»]/u);
 	});
 
-	it('las ilustraciones son decorativas: el texto vive en el HTML', () => {
+	it('las fotos tienen alt propio y se cargan diferidas', () => {
 		const { container } = render(Landing);
-		const art = container.querySelector('.people__art svg');
-		expect(art?.getAttribute('aria-hidden')).toBe('true');
+
+		const photos = Array.from(container.querySelectorAll('.people__art img'));
+		expect(photos).toHaveLength(3);
+		for (const photo of photos) {
+			expect(photo.getAttribute('alt')).toBeTruthy();
+			expect(photo.getAttribute('loading')).toBe('lazy');
+			expect(photo.getAttribute('src')).toMatch(/^\/people\//);
+		}
+	});
+
+	it('la sección de planes existe siempre: el ancla #planes lleva a alguna parte', () => {
+		// El catálogo devuelve [] en este test, igual que cuando la API no
+		// responde. La sección no puede desaparecer, porque el CTA "Ver
+		// planes" y el pie apuntan a #planes.
+		render(Landing);
+
+		const planes = document.querySelector('#planes');
+		expect(planes).toBeTruthy();
+		expect(planes?.textContent).toContain('Planes');
+	});
+
+	it('sin catálogo, la sección de planes lo dice en vez de fingir un precio', () => {
+		render(Landing);
+
+		const planes = document.querySelector('#planes') as HTMLElement;
+		expect(planes.querySelector('.plans')).toBeFalsy();
+		expect(planes.textContent).toContain('No pudimos cargar los precios');
+	});
+
+	it('el hero muestra la problemática en rotación', () => {
+		const { container } = render(Landing);
+
+		const phrase = container.querySelector('.problem__phrase');
+		expect(phrase?.textContent?.trim()).toBe('40 postulaciones y ninguna certeza.');
+	});
+
+	it('la rotación tiene una versión fija para lectores de pantalla', () => {
+		const { container } = render(Landing);
+
+		const staticCopy = container.querySelector('.problem__sr');
+		expect(staticCopy?.textContent).toContain('El problema');
+		// La frase giratoria es decorativa: no se anuncia en cada cambio.
+		expect(container.querySelector('.problem__text')?.getAttribute('aria-hidden')).toBe('true');
+	});
+
+	it('el titular entra palabra por palabra', () => {
+		const { container } = render(Landing);
+
+		const words = container.querySelectorAll('h1 .h1__word');
+		expect(words.length).toBeGreaterThan(3);
+	});
+
+	it('las secciones se diferencian por material', () => {
+		const { container } = render(Landing);
+
+		expect(container.querySelector('.section--indigo')).toBeTruthy();
+		expect(container.querySelector('.section--tint')).toBeTruthy();
 	});
 });

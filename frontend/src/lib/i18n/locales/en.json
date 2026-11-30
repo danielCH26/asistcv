@@ -382,20 +382,33 @@
       "trust2": "3 free analyses a month",
       "trust3": "Cancel whenever you want"
     },
+    "problem": {
+      "sr": "The problem: not knowing whether your profile fits the job before you apply.",
+      "phrases": [
+        "40 applications and not one sure thing.",
+        "The same CV for every single role.",
+        "Your CV says one thing; the posting says another.",
+        "You don't know which requirements you meet.",
+        "You sent your CV and never found out why."
+      ]
+    },
     "people": {
       "heading": "Before the interview",
       "subtitle": "The heavy lifting of a job search is not your fault. eptus takes it on first: the job, your CV and what is missing between the two.",
       "cv": {
         "title": "Understand the job",
-        "body": "Paste the job description and eptus breaks it down: what it actually asks for and what is posting filler."
+        "body": "Paste the job description and eptus breaks it down: what it actually asks for and what is posting filler.",
+        "alt": "A person reads a job description on their laptop."
       },
       "match": {
         "title": "See the fit",
-        "body": "Your CV against the job, piece by piece. You see the score with the reasons in plain sight: what is extra and what is missing."
+        "body": "Your CV against the job, piece by piece. You see the score with the reasons in plain sight: what is extra and what is missing.",
+        "alt": "A person compares their CV with a job posting at a café table."
       },
       "offer": {
         "title": "Walk in with the CV that is yours",
-        "body": "You tailor your CV to that job without inventing anything, and you go to the interview with the paper that really is yours."
+        "body": "You tailor your CV to that job without inventing anything, and you go to the interview with the paper that really is yours.",
+        "alt": "A person holds their CV, ready for an interview."
       }
     },
     "steps": {
@@ -442,6 +455,7 @@
       "freeNote": "To try the match without a card.",
       "cta": "Pick this plan",
       "current": "Your current plan",
+      "unavailable": "We couldn't load the prices right now. Write us and we'll tell you: eptus.asistcv@gmail.com",
       "mostPopular": "Most chosen",
       "forRecruiters": "For recruiting teams",
       "freeFeatures": [

@@ -382,20 +382,33 @@
       "trust2": "3 análisis gratis al mes",
       "trust3": "Cancela cuando quieras"
     },
+    "problem": {
+      "sr": "El problema: no saber si tu perfil encaja con la vacante antes de postular.",
+      "phrases": [
+        "40 postulaciones y ninguna certeza.",
+        "El mismo CV para todas las vacantes.",
+        "Tu CV dice una cosa; la vacante, otra.",
+        "No sabes qué requisitos cumples y cuáles no.",
+        "Mandaste tu CV y no supiste por qué no te llamaron."
+      ]
+    },
     "people": {
       "heading": "Antes de la entrevista",
       "subtitle": "El trabajo pesado de la búsqueda no lo hiciste tú. eptus lo toma por delante: la vacante, tu CV y lo que falta entre los dos.",
       "cv": {
         "title": "Entender la vacante",
-        "body": "Pegas la descripción del puesto y eptus la descompone: qué pide de verdad y qué es relleno de oferta."
+        "body": "Pegas la descripción del puesto y eptus la descompone: qué pide de verdad y qué es relleno de oferta.",
+        "alt": "Una persona lee la descripción de una vacante en su portátil."
       },
       "match": {
         "title": "Ver el encaje",
-        "body": "Tu CV contra la vacante, pieza por pieza. Ves el score con las razones a la vista: qué te sobra y qué te falta."
+        "body": "Tu CV contra la vacante, pieza por pieza. Ves el score con las razones a la vista: qué te sobra y qué te falta.",
+        "alt": "Una persona compara su CV con una vacante sobre la mesa de un café."
       },
       "offer": {
         "title": "Llegar con el CV que es tuyo",
-        "body": "Adaptas tu CV a esa vacante sin inventar nada, y vas a la entrevista con el papel que sí es tuyo."
+        "body": "Adaptas tu CV a esa vacante sin inventar nada, y vas a la entrevista con el papel que sí es tuyo.",
+        "alt": "Una persona sostiene su CV, lista para una entrevista."
       }
     },
     "steps": {
@@ -442,6 +455,7 @@
       "freeNote": "Para probar el match sin tarjeta.",
       "cta": "Elegir este plan",
       "current": "Tu plan actual",
+      "unavailable": "No pudimos cargar los precios ahora. Escríbenos y te los decimos: eptus.asistcv@gmail.com",
       "mostPopular": "El más elegido",
       "forRecruiters": "Para equipos de reclutamiento",
       "freeFeatures": [

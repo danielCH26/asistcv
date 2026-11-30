@@ -16,7 +16,6 @@
 	import { apiClient } from '$api/client';
 	import type { Plan } from '$api/types';
 	import Logo from '$components/Logo.svelte';
-	import MomentArt from '$components/MomentArt.svelte';
 
 	let plans: Plan[] = [];
 
@@ -86,16 +85,76 @@
 	/**
 	 * Los tres momentos de la sección de personas.
 	 *
-	 * Son figuras ilustradas, no personas reales con citas: eptus vende
+	 * Las fotos están GENERADAS, así que no hay ninguna imagen con derechos
+	 * de terceros. Y no son personas reales con citas: eptus vende
 	 * "coincidencia honesta, sin adornos", y una foto con un testimonio
-	 * inventado sería el adorno exacto que la marca no vende. Lo que se
-	 * ilustra es lo que eptus le hace a la persona que llega.
+	 * inventado sería el adorno exacto que la marca no vende. Lo que se ve
+	 * es lo que eptus le hace a la persona que llega.
 	 */
 	const people = [
-		{ key: 'cv', variant: 'cv' },
-		{ key: 'match', variant: 'match' },
-		{ key: 'offer', variant: 'offer' }
+		{ key: 'cv', photo: 'eptus-persona-vacante.jpg' },
+		{ key: 'match', photo: 'eptus-persona-encaje.jpg' },
+		{ key: 'offer', photo: 'eptus-persona-entrevista.jpg' }
 	] as const;
+
+	/**
+	 * El titular se arma palabra por palabra: es lo que permite que entre
+	 * escalonado, con la palabra acentuada cayendo al final.
+	 */
+	function words(text: string): string[] {
+		return text.split(/\s+/).filter(Boolean);
+	}
+
+	$: titleWords = words($_('marketing.hero.title'));
+	$: accentWords = words($_('marketing.hero.accent'));
+
+	/**
+	 * La problemática que eptus resuelve, en rotación.
+	 *
+	 * Describen el problema real de quien busca empleo —no son testimonios
+	 * ni promesas—. Entran en rotación en el hero porque una sola frase fija
+	 * no alcanza para decir por qué existe el producto, y cinco fijas
+	 * cansan. La lista se lee del catálogo (`json`, no `$_`: `$_` formatea a
+	 * string y svelte-i18n avisa cuando el mensaje no es texto).
+	 */
+	function problemPhrases(): string[] {
+		const value = $json('marketing.problem.phrases');
+		return Array.isArray(value) ? (value as string[]) : [];
+	}
+
+	$: problems = problemPhrases();
+
+	let problemIndex = 0;
+	let reduceMotion = false;
+
+	onMount(() => {
+		// `matchMedia` no existe en jsdom ni en navegadores muy viejos: sin la
+		// preferencia disponible, la rotación sigue (el movimiento reducido
+		// lo apaga además el CSS de la animación de entrada).
+		const query =
+			typeof window.matchMedia === 'function'
+				? window.matchMedia('(prefers-reduced-motion: reduce)')
+				: null;
+		const sync = () => {
+			reduceMotion = query?.matches ?? false;
+		};
+		sync();
+		query?.addEventListener('change', sync);
+
+		const timer = setInterval(() => {
+			// Con movimiento reducido la rotación se detiene y la frase queda
+			// quieta. El colapso global de duraciones a 0.01ms no sirve acá:
+			// una rotación a 0.01ms es un parpadeo, no una frase.
+			if (!reduceMotion) {
+				problemIndex = (problemIndex + 1) % Math.max(problems.length, 1);
+			}
+		}, 3600);
+
+		return () => {
+			clearInterval(timer);
+			query?.removeEventListener('change', sync);
+		};
+	});
 </script>
 
 <section class="landing">
@@ -109,9 +168,28 @@
 
 		<div class="hero__copy">
 			<p class="eyebrow">{$_('marketing.hero.kicker')}</p>
+
+			<!-- La problemática que eptus resuelve, en rotación. Para lectores de
+			     pantalla hay una versión fija: la rotación es decorativa y no
+			     se anuncia en cada cambio. -->
+			<div class="problem">
+				<span class="problem__sr">{$_('marketing.problem.sr')}</span>
+				<p class="problem__text" aria-hidden="true">
+					{#key problemIndex}
+						<span class="problem__phrase">{problems[problemIndex] ?? ''}</span>
+					{/key}
+				</p>
+			</div>
+
 			<h1>
-				{$_('marketing.hero.title')}
-				<em>{$_('marketing.hero.accent')}</em>
+				{#each titleWords as word, i}
+					<span class="h1__word" style="--i: {i}">{word}</span>{' '}
+				{/each}
+				<em>
+					{#each accentWords as word, i}
+						<span class="h1__word" style="--i: {i + titleWords.length}">{word}</span>{' '}
+					{/each}
+				</em>
 			</h1>
 			<p class="hero__subtitle">{$_('marketing.hero.subtitle')}</p>
 			<div class="hero__actions">
@@ -127,14 +205,21 @@
 	</header>
 
 	<!-- ===================== PERSONAS ===================== -->
-	<section class="section people" id="personas">
+	<section class="section section--indigo people" id="personas">
 		<h2 class="section__title">{$_('marketing.people.heading')}</h2>
 		<p class="section__subtitle">{$_('marketing.people.subtitle')}</p>
 		<ul class="people__grid">
 			{#each people as moment}
 				<li class="people__item">
 					<div class="people__art">
-						<MomentArt variant={moment.variant} />
+						<img
+							src="/people/{moment.photo}"
+							alt={$_(`marketing.people.${moment.key}.alt`)}
+							width="1024"
+							height="576"
+							loading="lazy"
+							decoding="async"
+						/>
 					</div>
 					<h3>{$_(`marketing.people.${moment.key}.title`)}</h3>
 					<p>{$_(`marketing.people.${moment.key}.body`)}</p>
@@ -159,7 +244,7 @@
 	</section>
 
 	<!-- ===================== FEATURES ===================== -->
-	<section class="section" id="producto">
+	<section class="section section--tint" id="producto">
 		<h2 class="section__title">{$_('marketing.features.heading')}</h2>
 		<p class="section__subtitle">{$_('marketing.features.subtitle')}</p>
 		<div class="features">
@@ -173,10 +258,14 @@
 	</section>
 
 	<!-- ===================== PLANES ===================== -->
-	{#if visiblePlans.length > 0}
-		<section class="section" id="planes">
-			<h2 class="section__title">{$_('marketing.pricing.heading')}</h2>
-			<p class="section__subtitle">{$_('marketing.pricing.subtitle')}</p>
+	<!-- La sección existe SIEMPRE: el CTA "Ver planes" y los enlaces del pie
+	     apuntan a #planes. Si el catálogo no se puede cargar, la sección lo
+	     dice en vez de desaparecer — un ancla que no lleva a ninguna parte
+	     es un enlace roto, y el precio sigue siendo el mismo. -->
+	<section class="section" id="planes">
+		<h2 class="section__title">{$_('marketing.pricing.heading')}</h2>
+		<p class="section__subtitle">{$_('marketing.pricing.subtitle')}</p>
+		{#if visiblePlans.length > 0}
 			<div class="plans">
 				{#each visiblePlans as plan}
 					<article class="plans__item" class:plans__item--highlight={plan.plan_id === 'job_seeker_monthly'}>
@@ -203,11 +292,13 @@
 					</article>
 				{/each}
 			</div>
-		</section>
-	{/if}
+		{:else}
+			<p class="plans__unavailable">{$_('marketing.pricing.unavailable')}</p>
+		{/if}
+	</section>
 
 	<!-- ===================== FAQ ===================== -->
-	<section class="section" id="faq">
+	<section class="section section--tint" id="faq">
 		<h2 class="section__title">{$_('marketing.faq.heading')}</h2>
 		<dl class="faq">
 			{#each faqs as faq}
@@ -298,6 +389,80 @@
 		animation-delay: calc(var(--duration-slow) * 1);
 	}
 
+	.hero__copy > *:nth-child(6) {
+		animation-delay: calc(var(--duration-slow) * 1.2);
+	}
+
+	/* --- La problemática, en rotación ------------------------------------- */
+	.problem {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-3);
+		margin: 0 0 var(--space-5);
+		padding-left: var(--space-4);
+		border-left: var(--border-width-thick) solid var(--color-action);
+		/* Se reserva el alto de una línea para que el hero no salte cuando
+		   cambia la frase. */
+		min-height: 1.5em;
+	}
+
+	/* La versión fija para lectores de pantalla: la rotación es decorativa y
+	   no debe anunciar cada cambio. */
+	.problem__sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	.problem__text {
+		margin: 0;
+		font-size: var(--text-lg);
+		line-height: var(--leading-snug);
+		letter-spacing: var(--tracking-tight);
+		color: var(--color-ink);
+	}
+
+	.problem__phrase {
+		display: inline-block;
+		animation: problem-in calc(var(--duration-slow) * 1.2) var(--ease-out) backwards;
+	}
+
+	@keyframes problem-in {
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	/* La rotación ES movimiento: con movimiento reducido la frase se queda
+	   quieta. Acá no alcanza el colapso global de duraciones a 0.01ms —una
+	   rotación a 0.01ms es un parpadeo, no una frase— y por eso la detiene el
+	   propio JavaScript, que además ya lee la misma preferencia. */
+	@media (prefers-reduced-motion: reduce) {
+		.problem__phrase {
+			animation: none;
+		}
+	}
+
+	@media (max-width: 640px) {
+		.problem {
+			/* En pantallas angostas las frases más largas ocupan dos líneas:
+			   se reservan las dos para que el CTA no se mueva. */
+			min-height: 2.6em;
+		}
+	}
+
 	@keyframes hero-rise {
 		from {
 			opacity: 0;
@@ -317,6 +482,33 @@
 		letter-spacing: var(--tracking-tighter);
 		font-weight: 600;
 		color: var(--color-ink-strong);
+	}
+
+	/* El titular no entra como bloque: entra palabra por palabra. La entrada
+	   genérica del hero (`.hero__copy > *`) se le aparta para que no se
+	   sumen dos animaciones sobre el mismo texto. */
+	.hero__copy > h1 {
+		animation: none;
+	}
+
+	.h1__word {
+		display: inline-block;
+		animation: h1-word calc(var(--duration-slow) * 1.6) var(--ease-out) backwards;
+		animation-delay: calc(
+			var(--duration-slow) * 0.6 + var(--duration-slow) * var(--i) * 0.1
+		);
+	}
+
+	@keyframes h1-word {
+		from {
+			opacity: 0;
+			transform: translateY(0.35em);
+		}
+
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	.hero h1 em {
@@ -368,6 +560,27 @@
 	.section {
 		padding-top: var(--space-7);
 		border-top: var(--border-width) solid var(--color-line);
+	}
+
+	/* Cada bloque de la portada lleva su propio material, para que la
+	   página se lea por secciones y no como una columna interminable. Los
+	   materiales son los del sistema — `--color-action-muted` para el bloque
+	   humano y `--color-surface-alt` para los de contenido—, así que no
+	   entra ningún color nuevo ni se mueve la paleta. */
+	.section--indigo,
+	.section--tint {
+		margin-top: var(--space-7);
+		padding: var(--space-6);
+		border: var(--border-width) solid var(--color-line);
+		border-radius: var(--radius-panel);
+	}
+
+	.section--indigo {
+		background: var(--color-action-muted);
+	}
+
+	.section--tint {
+		background: var(--color-surface-alt);
 	}
 
 	.section__title {
@@ -478,6 +691,15 @@
 	.people__art {
 		overflow: hidden;
 		border-radius: var(--radius-card);
+		background: var(--color-surface-alt);
+	}
+
+	.people__art img {
+		display: block;
+		width: 100%;
+		height: auto;
+		aspect-ratio: 16 / 9;
+		object-fit: cover;
 	}
 
 	.people__item h3 {
@@ -584,6 +806,19 @@
 		align-self: flex-start;
 	}
 
+	/* Sin catálogo la sección sigue existiendo (el ancla #planes tiene que
+	   llevar a alguna parte), pero sin fingir un precio. */
+	.plans__unavailable {
+		margin: 0;
+		padding: var(--space-5);
+		background: var(--color-surface);
+		border: var(--border-width) dashed var(--color-line-strong);
+		border-radius: var(--radius-card-lg);
+		color: var(--color-ink-muted);
+		font-size: var(--text-sm);
+		line-height: var(--leading-relaxed);
+	}
+
 	/* --- FAQ ---------------------------------------------------------------- */
 	.faq {
 		margin: 0;
@@ -642,6 +877,11 @@
 
 		.hero h1 {
 			font-size: var(--text-display);
+		}
+
+		.section--indigo,
+		.section--tint {
+			padding: var(--space-4);
 		}
 
 		.faq__item {
