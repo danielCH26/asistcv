@@ -169,7 +169,10 @@ describe('api client — export de CV', () => {
 		expect(url).toContain('/v1/cvs/7/export?format=pdf');
 		expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${OLD_ACCESS}`);
 		expect(result.filename).toBe('cv-ana-torres.pdf');
-		expect(result.blob).toBeInstanceOf(Blob);
+		// El blob puede venir de otro realm (el Response de Node vs el Blob
+		// de jsdom), y `instanceof` no es confiable entre entornos: se
+		// comprueban las propiedades, que sí lo son.
+		expect(result.blob.type).toBe('application/pdf');
 		expect(result.blob.size).toBe(8);
 	});
 
