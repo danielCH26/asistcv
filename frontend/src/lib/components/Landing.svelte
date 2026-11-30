@@ -124,6 +124,12 @@
 
 	$: problems = problemPhrases();
 
+	/**
+	 * El nombre de la marca, letra por letra, para que pueda entrar escalonado
+	 * al lado del símbolo. "eptus" no se traduce: es el nombre.
+	 */
+	$: brandLetters = ($_('app.title') || 'eptus').split('');
+
 	let problemIndex = 0;
 	let reduceMotion = false;
 
@@ -148,7 +154,7 @@
 			if (!reduceMotion) {
 				problemIndex = (problemIndex + 1) % Math.max(problems.length, 1);
 			}
-		}, 3600);
+		}, 6000);
 
 		return () => {
 			clearInterval(timer);
@@ -160,10 +166,18 @@
 <section class="landing">
 	<!-- ===================== HERO ===================== -->
 	<header class="hero">
-		<!-- La marca, grande y viva: acá la metáfora ("la pieza que encaja")
-		     tiene que contar algo, no repetir el nombre. -->
+		<!-- La marca y su nombre, juntos: el símbolo cuenta la metáfora
+		     ("la pieza que encaja") y el nombre dice quién la firma. Los dos
+		     entran con animación. -->
 		<div class="hero__mark">
-			<Logo size={96} animated />
+			<span class="hero__mark-plate">
+				<Logo size={72} animated />
+			</span>
+			<span class="hero__wordmark">
+				{#each brandLetters as letter, i}
+					<span class="hero__letter" style="--i: {i}">{letter}</span>
+				{/each}
+			</span>
 		</div>
 
 		<div class="hero__copy">
@@ -351,14 +365,47 @@
 	.hero__mark {
 		display: inline-flex;
 		align-items: center;
+		gap: var(--space-4);
+		/* El bloque no entra con la entrada genérica del hero: la marca se
+		   dibuja sola y el nombre entra letra por letra. */
+		animation: none;
+	}
+
+	.hero__mark-plate {
+		display: inline-flex;
+		align-items: center;
 		justify-content: center;
-		width: fit-content;
-		padding: var(--space-5);
+		padding: var(--space-4);
 		background: var(--color-surface);
 		border: var(--border-width) solid var(--color-line);
 		border-radius: var(--radius-panel);
 		box-shadow: var(--clay-raised);
 		color: var(--color-ink-strong);
+	}
+
+	/* El nombre de la marca, al lado del símbolo. Entra letra por letra,
+	   con el mismo resorte del titular. */
+	.hero__wordmark {
+		display: inline-flex;
+		font-size: var(--text-4xl);
+		font-weight: 600;
+		letter-spacing: var(--tracking-tighter);
+		line-height: 1;
+		color: var(--color-ink-strong);
+	}
+
+	.hero__letter {
+		display: inline-block;
+		animation: h1-word calc(var(--duration-slow) * 1.6) var(--ease-out) backwards;
+		animation-delay: calc(
+			var(--duration-slow) * 0.35 + var(--duration-slow) * var(--i) * 0.09
+		);
+	}
+
+	/* La última letra no carga el tracking del final: se lo devuelve, o
+	   el nombre se ve corrido hacia la izquierda. */
+	.hero__letter:last-child {
+		margin-right: 0.03em;
 	}
 
 	/* La entrada del hero: la marca y el texto suben escalonados. Las
@@ -396,14 +443,19 @@
 	/* --- La problemática, en rotación ------------------------------------- */
 	.problem {
 		display: flex;
-		align-items: baseline;
+		align-items: flex-start;
 		gap: var(--space-3);
 		margin: 0 0 var(--space-5);
 		padding-left: var(--space-4);
-		border-left: var(--border-width-thick) solid var(--color-action);
-		/* Se reserva el alto de una línea para que el hero no salte cuando
-		   cambia la frase. */
-		min-height: 1.5em;
+		border-left: var(--border-width-heavy) solid var(--color-action);
+		/* La frase manda en el hero: es el problema que eptus resuelve, y
+		   tiene que leerse de un vistazo. El tamaño vive en el contenedor
+		   para que el alto reservado se mida en la misma escala. */
+		font-size: var(--text-display-sm);
+		line-height: var(--leading-snug);
+		/* Se reservan dos líneas para que el hero no salte cuando cambia
+		   la frase. */
+		min-height: 2.5em;
 	}
 
 	/* La versión fija para lectores de pantalla: la rotación es decorativa y
@@ -422,10 +474,11 @@
 
 	.problem__text {
 		margin: 0;
-		font-size: var(--text-lg);
-		line-height: var(--leading-snug);
+		font-size: inherit;
+		line-height: inherit;
 		letter-spacing: var(--tracking-tight);
-		color: var(--color-ink);
+		font-weight: 600;
+		color: var(--color-ink-strong);
 	}
 
 	.problem__phrase {
@@ -457,9 +510,11 @@
 
 	@media (max-width: 640px) {
 		.problem {
-			/* En pantallas angostas las frases más largas ocupan dos líneas:
-			   se reservan las dos para que el CTA no se mueva. */
-			min-height: 2.6em;
+			/* En pantallas angostas la frase baja de escala y las más largas
+			   ocupan tres líneas: se reservan las tres para que el CTA no se
+			   mueva. */
+			font-size: var(--text-2xl);
+			min-height: 3.75em;
 		}
 	}
 
