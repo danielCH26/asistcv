@@ -442,12 +442,14 @@ def _ensure_database_exists(url: str) -> None:
     admin_conninfo["dbname"] = "postgres"
 
     try:
-        with psycopg.connect(**admin_conninfo) as conn:
+        # autocommit desde el inicio: "CREATE DATABASE" no puede correr
+        # dentro de una transacción, y psycopg3 no permite cambiar
+        # ``autocommit`` con una transacción ya abierta (ProgrammingError).
+        with psycopg.connect(**admin_conninfo, autocommit=True) as conn:
             exists = conn.execute(
                 "SELECT 1 FROM pg_database WHERE datname = %s", (conninfo["dbname"],)
             ).fetchone()
             if not exists:
-                conn.autocommit = True
                 conn.execute(f'CREATE DATABASE "{conninfo["dbname"]}"')
     except psycopg.OperationalError as exc:
         raise RuntimeError(
