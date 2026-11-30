@@ -627,8 +627,17 @@ from the service dashboard.
   the token in Render and the GitHub Actions secret are different values, or
   the Render one is unset. The endpoint compares the body `{"token": ...}`
   with `AUDIT_CLEANUP_TOKEN` using `hmac.compare_digest` and fails closed
-  when unset. Copy the value from the service into the secret — do **not**
-  generate a new one.
+  when unset. **Tell the two causes apart in the service log**: an unset
+  variable logs `audit_cleanup_token_not_configured` (logger
+  `app.services.audit_retention`) right before the 401, while a value that is
+  set but different logs nothing extra.
+- **Rotating `AUDIT_CLEANUP_TOKEN`**: unlike `BACKEND_API_KEY` (which the
+  mcp-adapter also uses), this one has a single consumer — the audit-retention
+  cron — so it *can* be rotated in both places at once. Generate a fresh
+  value, set it in Render → Environment **and** in the repository secret, and
+  save. Saving the variable triggers a rebuild of the service; a cron run
+  that lands before the rebuild finishes still gets a 401, the next one does
+  not.
 - **Sign-up page loads forever**: read the console first. A missing publishable key aborts the Clerk SDK before any request leaves the browser (`Clerk keys are missing from your environment`). A page that keeps the spinner without that message is an initialization that never settled: the initialization is bounded (15 s) and then renders an error with a retry button, so a spinner that never ends means the deployed build predates that bound. The backend staying healthy rules none of this out — `/health` never exercises Clerk.
 - **`DATABASE_URL` errors at runtime**: confirm the Neon string includes
   `?sslmode=require&channel_binding=require` — our SQLAlchemy config strips

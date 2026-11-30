@@ -89,7 +89,10 @@ jobs:
             echo "::error title=Cleanup failed::HTTP ${status_code} from ${endpoint}"
             case "$status_code" in
               401 | 403)
-                echo "The service rejected the token. The repository secret AUDIT_CLEANUP_TOKEN and the AUDIT_CLEANUP_TOKEN env var on the Render service must be byte-identical; rotate both together."
+                echo "The service rejected the token. Two causes, both on the service side:"
+                echo "  1) AUDIT_CLEANUP_TOKEN is not set on the Render service at all. The endpoint fails closed and the backend logs 'audit_cleanup_token_not_configured' (logger app.services.audit_retention) right before answering 401."
+                echo "  2) It is set, but with a different value than the repository secret. Both sides must be byte-identical."
+                echo "Only the audit-retention cron uses this token, so it can be rotated in both places at once. Do NOT rotate BACKEND_API_KEY to fix this one: the mcp-adapter authenticates with that key too."
                 ;;
               404)
                 echo "The route is not on the service: the backend may not be deployed yet, or the path changed."
