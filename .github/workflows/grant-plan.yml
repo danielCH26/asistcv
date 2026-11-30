@@ -77,6 +77,7 @@ jobs:
           # Contexto de servicio (app.current_user_id = '0'): es la unica via
           # que pasa las politicas RLS de `subscriptions` (FORCE RLS, politica
           # service_all). Sin esto el UPDATE no ve ni una fila.
+          echo "== estado (contexto de servicio) =="
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q --set=email="$EMAIL" --set=plan="$PLAN" <<'SQL'
           BEGIN;
           SET LOCAL app.current_user_id = '0';
@@ -97,6 +98,37 @@ jobs:
           ) s ON true
           WHERE lower(u.email) = lower(:'email');
 
+          COMMIT;
+          SQL
+
+          # Segunda lectura con el contexto RLS del PROPIO usuario (id y rol
+          # reales), que es como lee la API: si la fila no aparece aqui, la
+          # app tampoco la va a ver aunque exista en la tabla.
+          row=$(psql "$DATABASE_URL" -q -t -A -F '|' -v ON_ERROR_STOP=1 --set=email="$EMAIL" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+          SELECT id, role FROM public.users WHERE lower(email) = lower(:'email');
+          COMMIT;
+          SQL
+          )
+
+          uid="${row%%|*}"
+          urole="${row##*|}"
+
+          if [ -z "$uid" ]; then
+            echo "::error title=User not found::No existe un usuario con ese correo en la base de produccion."
+            exit 1
+          fi
+
+          echo "== lo que ve la propia cuenta (contexto RLS de usuario, id=$uid rol=$urole) =="
+          psql "$DATABASE_URL" -q -t -A -v ON_ERROR_STOP=1 <<SQL
+          BEGIN;
+          SET LOCAL app.current_user_id = '$uid';
+          SET LOCAL app.user_role = '$urole';
+          SELECT 'suscripciones activas visibles para el usuario: ' || count(*)
+          FROM public.subscriptions
+          WHERE user_id = $uid AND status = 'active';
           COMMIT;
           SQL
 
