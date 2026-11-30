@@ -16,6 +16,8 @@
 	import { apiClient } from '$api/client';
 	import type { Plan } from '$api/types';
 	import Logo from '$components/Logo.svelte';
+	import Icon from '$components/Icon.svelte';
+	import StepArt from '$components/StepArt.svelte';
 
 	let plans: Plan[] = [];
 
@@ -254,6 +256,9 @@
 		<ol class="steps">
 			{#each steps as step, index}
 				<li class="steps__item">
+					<span class="steps__art">
+						<StepArt step={step} />
+					</span>
 					<span class="steps__number">{String(index + 1).padStart(2, '0')}</span>
 					<h3>{$_(`marketing.steps.${step}.title`)}</h3>
 					<p>{$_(`marketing.steps.${step}.body`)}</p>
@@ -269,6 +274,9 @@
 		<div class="features">
 			{#each features as feature}
 				<article class="features__item">
+					<span class="features__icon">
+						<Icon name={feature.key} />
+					</span>
 					<h3>{$_(`marketing.features.${feature.key}.title`)}</h3>
 					<p>{$_(`marketing.features.${feature.key}.body`)}</p>
 				</article>
@@ -679,6 +687,17 @@
 		border-top: var(--border-width-thick) solid var(--color-ink-strong);
 	}
 
+	/* La ilustración va arriba del texto: el paso se entiende antes de
+	   leerlo. Es una maqueta del producto, no una captura. */
+	.steps__art {
+		display: block;
+		padding: var(--space-4);
+		margin-bottom: var(--space-3);
+		background: var(--color-surface-alt);
+		border: var(--border-width) solid var(--color-line);
+		border-radius: var(--radius-card-lg);
+	}
+
 	.steps__number {
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
@@ -713,6 +732,19 @@
 		border: var(--border-width) solid var(--color-line);
 		border-radius: var(--radius-card-lg);
 		box-shadow: var(--clay-raised);
+	}
+
+	/* El icono va en su propia baldosa: la tarjeta deja de ser solo texto y
+	   el lector reconoce la categoría de un vistazo. */
+	.features__icon {
+		display: grid;
+		place-items: center;
+		width: var(--space-7);
+		height: var(--space-7);
+		margin-bottom: var(--space-4);
+		border-radius: var(--radius-control);
+		background: var(--color-action-muted);
+		color: var(--color-action);
 	}
 
 	.features__item h3 {

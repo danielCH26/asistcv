@@ -109,4 +109,30 @@ describe('portada — la marca y las personas', () => {
 		expect(container.querySelector('.section--indigo')).toBeTruthy();
 		expect(container.querySelector('.section--tint')).toBeTruthy();
 	});
+
+	it('cada paso tiene su ilustración', () => {
+		const { container } = render(Landing);
+
+		const arts = container.querySelectorAll('.steps__art svg');
+		expect(arts).toHaveLength(3);
+	});
+
+	it('cada tarjeta de qué te da tiene su icono', () => {
+		const { container } = render(Landing);
+
+		const icons = container.querySelectorAll('.features__icon svg');
+		expect(icons).toHaveLength(4);
+	});
+
+	it('las ilustraciones y los iconos son decorativos', () => {
+		const { container } = render(Landing);
+
+		// El texto de al lado ya explica cada paso y cada tarjeta: los dibujos
+		// no pueden repetirlo en el árbol de accesibilidad.
+		const drawings = container.querySelectorAll('.steps__art svg, .features__icon svg');
+		expect(drawings.length).toBe(7);
+		for (const drawing of drawings) {
+			expect(drawing.getAttribute('aria-hidden')).toBe('true');
+		}
+	});
 });

@@ -106,6 +106,24 @@ vacantes"). Reglas:
   el hero no salte al cambiar de frase;
 - van en español neutro (tú, sin voseo), como el resto de la portada.
 
+### El dibujo de la portada
+
+Las ilustraciones de "Cómo funciona" y los iconos de "Qué te da" son **dibujo
+de línea, no fotografía**: la misma gramática que el logo.
+
+- un solo trazo, remates redondeados, esquinas redondeadas;
+- el índigo (`--color-action`) solo para el detalle —la flecha, la aguja, el
+  requisito marcado—, nunca para el contorno;
+- las maquetas de producto (el CV que se estructura, la vacante pegada, el
+  score con sus razones) son **dibujadas, no capturas**: una captura del
+  producto real envejece el diseño, y además promete una interfaz que cambia;
+- son decorativas: el texto de al lado ya dice qué es, así que van fuera del
+  árbol de accesibilidad (`aria-hidden`).
+
+El color nunca es el único portador de sentido: en el paso 2, el requisito
+marcado se reconoce por el subrayado de la píldora y por el cursor, no solo
+por el color.
+
 ### Reglas de uso
 
 - **El color de la pieza lo pone `--color-action`**, no el de la marca. En
