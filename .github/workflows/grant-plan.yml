@@ -1,0 +1,149 @@
+name: Grant Plan (sin pago)
+
+# Herramienta de operacion para activar un plan sin pasar por la pasarela de
+# pago. El plan vive en la tabla `subscriptions` (plan + status = 'active') y
+# es lo que lee `app/services/tier_limits.py` para calcular los limites.
+#
+# Uso: Actions -> Grant Plan (sin pago) -> Run workflow
+#   - mode=show  (por defecto): informe del usuario y su plan actual.
+#   - mode=grant: aplica el plan (upsert de la fila activa).
+#
+# Solo se puede lanzar manualmente y con permiso de escritura sobre el repo.
+# El secret NEON_DATABASE_URL es el de la base de produccion (Neon) y no se
+# imprime en los logs: psql lo recibe por variable de entorno.
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: 'Correo del usuario (como esta registrado)'
+        required: true
+        type: string
+      plan:
+        description: 'Plan a activar'
+        required: true
+        default: recruiter_agency
+        type: choice
+        options:
+          - free
+          - job_seeker_monthly
+          - recruiter_starter
+          - recruiter_business
+          - recruiter_agency
+      mode:
+        description: 'show = solo informe, grant = aplica el plan'
+        required: true
+        default: show
+        type: choice
+        options:
+          - show
+          - grant
+
+permissions: {}
+
+jobs:
+  grant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Plan del usuario
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          EMAIL: ${{ inputs.email }}
+          PLAN: ${{ inputs.plan }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error title=Missing secret::NEON_DATABASE_URL no esta definido en este repositorio."
+            exit 1
+          fi
+
+          # Validacion estricta: el valor va a una sentencia SQL.
+          if ! printf '%s' "$EMAIL" | grep -Eq '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
+            echo "::error title=Invalid email::El correo no tiene un formato valido."
+            exit 1
+          fi
+
+          case "$PLAN" in
+            free|job_seeker_monthly|recruiter_starter|recruiter_business|recruiter_agency) ;;
+            *)
+              echo "::error title=Invalid plan::El plan no pertenece al catalogo."
+              exit 1
+              ;;
+          esac
+
+          # Contexto de servicio (app.current_user_id = '0'): es la unica via
+          # que pasa las politicas RLS de `subscriptions` (FORCE RLS, politica
+          # service_all). Sin esto el UPDATE no ve ni una fila.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q --set=email="$EMAIL" --set=plan="$PLAN" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+
+          SELECT u.id                                        AS user_id,
+                 u.email                                     AS email,
+                 u.role                                      AS role,
+                 COALESCE(s.plan, 'free')                     AS plan_actual,
+                 COALESCE(s.status, 'sin suscripcion')        AS status,
+                 COALESCE(s.current_period_end::text, '-')    AS periodo_hasta
+          FROM public.users u
+          LEFT JOIN LATERAL (
+              SELECT plan, status, current_period_end
+              FROM public.subscriptions
+              WHERE user_id = u.id AND status = 'active'
+              LIMIT 1
+          ) s ON true
+          WHERE lower(u.email) = lower(:'email');
+
+          COMMIT;
+          SQL
+
+          if [ "$MODE" != "grant" ]; then
+            echo "Modo show: no se aplico ningun cambio."
+            exit 0
+          fi
+
+          echo "Aplicando plan $PLAN ..."
+
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q --set=email="$EMAIL" --set=plan="$PLAN" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+
+          -- 1) Si ya hay una fila activa, se actualiza en el sitio.
+          UPDATE public.subscriptions
+          SET plan = :'plan',
+              status = 'active',
+              current_period_start = NOW(),
+              current_period_end = NOW() + INTERVAL '10 years',
+              updated_at = NOW()
+          WHERE user_id = (SELECT id FROM public.users WHERE lower(email) = lower(:'email'))
+            AND status = 'active';
+
+          -- 2) Si no habia fila activa, se crea una.
+          INSERT INTO public.subscriptions
+              (user_id, plan, status, current_period_start, current_period_end, created_at, updated_at)
+          SELECT u.id, :'plan', 'active', NOW(), NOW() + INTERVAL '10 years', NOW(), NOW()
+          FROM public.users u
+          WHERE lower(u.email) = lower(:'email')
+            AND NOT EXISTS (
+                SELECT 1 FROM public.subscriptions s
+                WHERE s.user_id = u.id AND s.status = 'active'
+            );
+
+          COMMIT;
+          SQL
+
+          echo "Resultado:"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -t -A -F ' | ' --set=email="$EMAIL" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+          SELECT u.id, u.email, u.role, s.plan, s.status, s.current_period_end
+          FROM public.users u
+          JOIN public.subscriptions s ON s.user_id = u.id
+          WHERE lower(u.email) = lower(:'email') AND s.status = 'active';
+          COMMIT;
+          SQL
