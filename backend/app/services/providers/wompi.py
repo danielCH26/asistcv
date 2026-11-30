@@ -3,6 +3,12 @@ Implements ``BillingProvider`` using the ``WompiClient``.
 ``WOMPI_PRIVATE_KEY`` and ``WOMPI_PUBLIC_KEY`` must be set;
 missing them raises ``ProviderNotConfiguredError`` at construction time.
 
+Currency: COP. Wompi Colombia solo cobra en pesos —su documentación dice
+que "la única moneda disponible actualmente es COP"— y el "checkout en
+dólares" es únicamente una aproximación para mostrarle el equivalente al
+pagador: la transacción siempre se registra en pesos. Es la pasarela que
+cobra el catálogo de eptus (`currency: "cop"`).
+
 Supported payment methods:
   - CARD (credit/debit)
   - PSE (ACH bank transfer)
@@ -28,7 +34,6 @@ from app.services.billing_provider import (
     SubStatus,
     WebhookEvent,
 )
-from app.services.providers.cop_prices import cop_amount_cents
 from app.services.wompi_client import WompiClient
 
 if TYPE_CHECKING:
@@ -37,9 +42,14 @@ if TYPE_CHECKING:
 
 
 class WompiProvider(BillingProvider):
-    """Wompi-backed billing provider for Colombia (Bancolombia gateway)."""
+    """Wompi-backed billing provider for Colombia (COP)."""
 
     provider_id: ClassVar[str] = "wompi"
+
+    @property
+    def charges_currency(self) -> str:
+        """Wompi Colombia solo cobra en pesos."""
+        return "cop"
 
     def __init__(self) -> None:
         from app.core.config import get_settings
@@ -95,13 +105,21 @@ class WompiProvider(BillingProvider):
         """
         plan_id = plan.get("plan_id") or plan.get("tier", "")
 
-        # Get price from the shared COP price table.
-        #
-        # Wompi pide el monto en CENTAVOS: 29.000 COP son 2.900.000. La
-        # tabla compartida guarda los precios en pesos y convierte acá.
-        # (La versión anterior mandaba 29000 como centavos → cobraba
-        # 290.000 COP, diez veces lo que dice el catálogo.)
-        amount = cop_amount_cents(plan_id)
+        # Wompi Colombia SOLO cobra en pesos: su documentación dice que "la
+        # única moneda disponible actualmente es COP" (el "checkout en
+        # dólares" es solo una aproximación para mostrarle al pagador, la
+        # transacción siempre es en pesos). El catálogo de eptus está en
+        # COP, así que el precio del plan viene en pesos. Si el catálogo
+        # llegara a estar en otra moneda, esta pasarela no podría cobrarlo
+        # y el checkout lo rechaza antes de llegar acá.
+        amount_cop = plan.get("price_cop")
+        if not amount_cop:
+            raise ValueError(
+                "Wompi cobra en COP y este plan no tiene precio en pesos: "
+                "no se puede cobrar."
+            )
+        # Wompi pide el monto en CENTAVOS: 29.000 COP son 2.900.000.
+        amount = int(amount_cop) * 100
 
         user_email = user.get("email", "")
         user_id = user.get("id", 0)

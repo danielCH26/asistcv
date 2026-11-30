@@ -20,9 +20,9 @@
  * subir la versión de los documentos.
  *
  * Este contenido es una base redactada para
- * el producto real (planes COP, pasarelas Wompi/Mercado Pago, retención de
+ * el producto real (planes en COP, pasarela Wompi, retención de
  * auditorías a 30 días, etc. según los modelos de `app/db/models.py` y el
- * catálogo de `app/api/v1/billing.py`) y NO sustituye revisión jurídica.
+ * catálogo de `app/services/plans.py`) y NO sustituye revisión jurídica.
  */
 
 export type LegalDocKind = 'terms' | 'privacy' | 'cookies';
@@ -52,16 +52,19 @@ export interface LegalDoc {
 	sections: LegalSection[];
 }
 
-const UPDATED_DATE_ES = '24 de noviembre de 2026';
-const UPDATED_DATE_EN = 'November 24, 2026';
+// v1.1 (30-nov-2026): el catálogo pasó a COP y el pago quedó con Wompi
+// (antes: precios en USD y Lemon Squeezy). El contenido cambió de fondo, así
+// que el documento lleva su propia versión y su propia fecha.
+const UPDATED_DATE_ES = '30 de noviembre de 2026';
+const UPDATED_DATE_EN = 'November 30, 2026';
 
 // =====================================================================
 // TÉRMINOS Y CONDICIONES
 // =====================================================================
 
 const termsEs: LegalDoc = {
-	version: '1.0',
-	meta: `Versión 1.0 · Última actualización: ${UPDATED_DATE_ES}`,
+	version: '1.1',
+	meta: `Versión 1.1 · Última actualización: ${UPDATED_DATE_ES}`,
 	title: 'Términos y Condiciones',
 	intro: [
 		'Los presentes Términos y Condiciones («Términos») regulan el acceso y el uso de AsistCV, la plataforma de análisis y adaptación de hojas de vida operada por Daniel Elias Cordoba Howard bajo la marca «eptus» («eptus», «nosotros»).',
@@ -149,7 +152,7 @@ const termsEs: LegalDoc = {
 				{
 					title: 'Pagos',
 					paragraphs: [
-						'Los pagos se procesan a través de pasarelas habilitadas (actualmente Wompi y Mercado Pago). eptus no recibe ni almacena números de tarjeta: el cobro lo realiza la pasarela con sus propios términos, seguridad y soporte, que también le aplican al usarla.',
+						'Los pagos se procesan a través de pasarelas habilitadas (actualmente Wompi, con tarjeta o PSE). eptus no recibe ni almacena números de tarjeta: el cobro lo realiza la pasarela con sus propios términos, seguridad y soporte, que también le aplican al usarla.',
 						'Los límites de cada plan se renuevan cada mes calendario y no se acumulan para el período siguiente.'
 					]
 				}
@@ -229,8 +232,8 @@ const termsEs: LegalDoc = {
 };
 
 const termsEn: LegalDoc = {
-	version: '1.0',
-	meta: `Version 1.0 · Last updated: ${UPDATED_DATE_EN}`,
+	version: '1.1',
+	meta: `Version 1.1 · Last updated: ${UPDATED_DATE_EN}`,
 	title: 'Terms and Conditions',
 	intro: [
 		'These Terms and Conditions («Terms») govern access to and use of AsistCV, the résumé analysis and adaptation platform operated by Daniel Elias Cordoba Howard under the «eptus» brand («eptus», «we»).',
@@ -316,7 +319,7 @@ const termsEn: LegalDoc = {
 				{
 					title: 'Payments',
 					paragraphs: [
-						'Payments are processed through enabled gateways (currently Wompi and Mercado Pago). eptus does not receive or store card numbers: the charge is performed by the gateway under its own terms, security and support, which also apply when you use it.',
+						'Payments are processed through enabled gateways (currently Wompi, by card or PSE). eptus does not receive or store card numbers: the charge is performed by the gateway under its own terms, security and support, which also apply when you use it.',
 						'Plan limits renew each calendar month and do not roll over to the next period.'
 					]
 				}
@@ -398,8 +401,8 @@ const termsEn: LegalDoc = {
 // =====================================================================
 
 const privacyEs: LegalDoc = {
-	version: '1.0',
-	meta: `Versión 1.0 · Última actualización: ${UPDATED_DATE_ES}`,
+	version: '1.1',
+	meta: `Versión 1.1 · Última actualización: ${UPDATED_DATE_ES}`,
 	title: 'Política de Privacidad y Tratamiento de Datos Personales',
 	intro: [
 		'Esta Política describe cómo eptus trata los datos personales en AsistCV, conforme a la Ley 1581 de 2012 y el Decreto 1377 de 2013 de Colombia.',
@@ -483,7 +486,7 @@ const privacyEs: LegalDoc = {
 				'Google (Gemini API) — generación de representaciones numéricas de hojas de vida y vacantes.',
 				'Groq — procesamiento de lenguaje para análisis y adaptación.',
 				'Resend — envío de correos electrónicos (códigos de acceso y alertas).',
-				'Wompi y Mercado Pago — procesamiento de pagos.'
+				'Wompi — procesamiento de pagos.'
 			],
 			blocks: [
 				{
@@ -557,8 +560,8 @@ const privacyEs: LegalDoc = {
 };
 
 const privacyEn: LegalDoc = {
-	version: '1.0',
-	meta: `Version 1.0 · Last updated: ${UPDATED_DATE_EN}`,
+	version: '1.1',
+	meta: `Version 1.1 · Last updated: ${UPDATED_DATE_EN}`,
 	title: 'Privacy and Personal Data Processing Policy',
 	intro: [
 		'This Policy describes how eptus processes personal data on AsistCV, in accordance with Colombian Law 1581 of 2012 and Decree 1377 of 2013.',
@@ -642,7 +645,7 @@ const privacyEn: LegalDoc = {
 				'Google (Gemini API) — generation of numerical representations of résumés and job descriptions.',
 				'Groq — language processing for analysis and adaptation.',
 				'Resend — email delivery (access codes and alerts).',
-				'Wompi and Mercado Pago — payment processing.'
+				'Wompi — payment processing.'
 			],
 			blocks: [
 				{
@@ -720,8 +723,8 @@ const privacyEn: LegalDoc = {
 // =====================================================================
 
 const cookiesEs: LegalDoc = {
-	version: '1.0',
-	meta: `Versión 1.0 · Última actualización: ${UPDATED_DATE_ES}`,
+	version: '1.1',
+	meta: `Versión 1.1 · Última actualización: ${UPDATED_DATE_ES}`,
 	title: 'Política de Cookies y Almacenamiento Local',
 	intro: [
 		'En resumen: no usamos cookies de publicidad ni de seguimiento, ni herramientas de analítica de terceros. La Plataforma guarda un mínimo de información técnica en el almacenamiento local de su navegador (localStorage), no en cookies.'
@@ -765,8 +768,8 @@ const cookiesEs: LegalDoc = {
 };
 
 const cookiesEn: LegalDoc = {
-	version: '1.0',
-	meta: `Version 1.0 · Last updated: ${UPDATED_DATE_EN}`,
+	version: '1.1',
+	meta: `Version 1.1 · Last updated: ${UPDATED_DATE_EN}`,
 	title: 'Cookie and Local Storage Policy',
 	intro: [
 		'In short: we use no advertising or tracking cookies, and no third-party analytics tools. The Platform stores a minimal amount of technical information in your browser\'s local storage (localStorage), not in cookies.'

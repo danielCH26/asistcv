@@ -63,6 +63,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             environment=settings.environment,
             auth_enabled=bool(settings.backend_api_key),
         )
+        # El proveedor de cobro activo, a la vista. Sobre todo para detectar
+        # `mock` en producción: el checkout "funciona", el usuario ve una
+        # sesión de pago y nadie cobra nada. Es el fallo más caro y más
+        # silencioso que puede tener el billing.
+        logger.info(
+            "billing_provider_activo",
+            provider=settings.billing_provider_active,
+            environment=settings.environment,
+        )
+        if settings.billing_provider_active == "mock" and settings.environment != "development":
+            logger.warning(
+                "billing_provider_es_mock",
+                detail=(
+                    "BILLING_PROVIDER_ACTIVE=mock fuera de desarrollo: los "
+                    "checkouts no cobran nada."
+                ),
+            )
         # Offer catch-up (#55): fire-and-forget, never blocks startup.
         # Render free stops the process on sleep; every wake boots a fresh
         # process whose lifespan dispatches stale users' jobs here. Strong

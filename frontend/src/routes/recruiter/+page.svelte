@@ -11,7 +11,10 @@
 	} from '$api/types';
 	import { requireRole } from '$stores/session';
 
-	const TOS_VERSION = '2025-sprint2';
+	// La versión de los Términos que se aceptan: tiene que ser la misma que
+	// muestra /terms (legal.ts). Antes era una etiqueta de sprint
+	// ('2025-sprint2') que no correspondía a ningún documento.
+	const TOS_VERSION = '1.1';
 	const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 	let ready = false;

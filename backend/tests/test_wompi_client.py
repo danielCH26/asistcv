@@ -234,6 +234,7 @@ def test_web_checkout_url_carries_the_integrity_signature() -> None:
 
     params = parse_qs(parsed.query)
     assert params["public-key"] == [PUBLIC_KEY]
+    # Wompi Colombia solo cobra en COP.
     assert params["currency"] == ["COP"]
     assert params["amount-in-cents"] == ["2900000"]
     assert params["reference"] == ["7_job_seeker_monthly_1"]

@@ -441,6 +441,8 @@ export const apiClient = {
 		return request<SubscriptionInfo>('/v1/billing/subscription');
 	},
 
+	// El cobro es en pesos con Wompi, que acepta tarjeta o PSE (transferencia
+	// bancaria). El backend valida el medio contra su lista de los admitidos.
 	checkout(planId: string, paymentMethod: 'card' | 'pse'): Promise<{ checkout_url: string }> {
 		return request<{ checkout_url: string }>(
 			'/v1/billing/checkout',

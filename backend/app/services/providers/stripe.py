@@ -37,6 +37,11 @@ class StripeProvider(BillingProvider):
 
     provider_id: ClassVar[str] = "stripe"
 
+    @property
+    def charges_currency(self) -> str:
+        """Stripe cobra en la moneda de la cuenta: para eptus, dólares."""
+        return "usd"
+
     def __init__(self) -> None:
         # Read settings once at construction so the factory surfaces the error
         # immediately rather than on first use. Webhook-only tests must

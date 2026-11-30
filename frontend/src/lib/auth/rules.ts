@@ -5,7 +5,7 @@ import type { Role } from '$api/types';
  * Extraídas a un módulo puro para poder testearlas sin montar el componente.
  */
 
-export const TOS_VERSION = '2025-sprint2';
+export const TOS_VERSION = '1.1';
 
 export interface SignupFormInput {
 	role: Role;

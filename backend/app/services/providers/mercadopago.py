@@ -17,6 +17,11 @@ The notification body only carries the payment id, so the webhook fetches the
 payment (``GET /v1/payments/{id}``) to read the status and the
 ``external_reference`` we stamped on the preference.
 
+Currency: COP. Mercado Pago cobra en la moneda local del país de la
+cuenta —en Colombia, pesos—, que es la moneda del catálogo de eptus
+(``currency: "cop"``). Si el catálogo llegara a estar en otra moneda, esta
+pasarela no podría cobrarlo y el checkout lo rechaza antes de llegar acá.
+
 Supported payment methods: card, PSE, Nequi, Bancolombia (COP).
 Supported countries: CO (Colombia).
 
@@ -46,7 +51,6 @@ from app.services.mercadopago_client import (
     MercadoPagoRateLimitError,
     MercadoPagoTimeoutError,
 )
-from app.services.providers.cop_prices import cop_price
 
 if TYPE_CHECKING:
     from app.core.config import Settings
@@ -91,6 +95,11 @@ class MercadoPagoProvider(BillingProvider):
 
     provider_id: ClassVar[str] = "mercadopago"
 
+    @property
+    def charges_currency(self) -> str:
+        """Mercado Pago cobra en la moneda local del país de la cuenta."""
+        return "cop"
+
     def __init__(self) -> None:
         from app.core.config import get_settings
 
@@ -125,7 +134,17 @@ class MercadoPagoProvider(BillingProvider):
     ) -> CheckoutSession:
         """Create a Mercado Pago Checkout Pro preference."""
         plan_id = plan.get("plan_id") or plan.get("tier", "")
-        amount_cop = cop_price(plan_id)
+
+        # Mercado Pago cobra en la moneda local del país de la cuenta: en
+        # Colombia, pesos. El precio del plan viene en pesos; si el catálogo
+        # llegara a estar en otra moneda, esta pasarela no podría cobrarlo
+        # y el checkout lo rechaza antes de llegar acá.
+        amount_cop = plan.get("price_cop")
+        if not amount_cop:
+            raise ValueError(
+                "Mercado Pago cobra en COP y este plan no tiene precio en "
+                "pesos: no se puede cobrar."
+            )
 
         user_id = user.get("id", 0)
         user_email = user.get("email", "")

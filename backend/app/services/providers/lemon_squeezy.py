@@ -65,9 +65,20 @@ def _resolve_variant(settings: Settings, plan_id: str) -> str:
 
 
 class LemonSqueezyProvider(BillingProvider):
-    """Lemon Squeezy-backed billing provider."""
+    """Lemon Squeezy-backed billing provider.
+
+    LEGADO: Lemon Squeezy cerró el registro de tiendas nuevas el 16 de
+    noviembre de 2026 (Stripe la compró) y deja de procesar pagos el 31 de
+    marzo de 2027. Para una tienda nueva hay que usar otra pasarela — hoy
+    el producto cobra en COP con Wompi.
+    """
 
     provider_id: ClassVar[str] = "lemon_squeezy"
+
+    @property
+    def charges_currency(self) -> str:
+        """Lemon Squeezy cobra en dólares."""
+        return "usd"
 
     def __init__(self) -> None:
         from app.core.config import get_settings

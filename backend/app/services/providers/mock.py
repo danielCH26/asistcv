@@ -31,6 +31,15 @@ class MockProvider(BillingProvider):
 
     provider_id: ClassVar[str] = "mock"
 
+    @property
+    def charges_currency(self) -> str:
+        """Sigue la moneda del catálogo: el mock es para desarrollo, y en
+        desarrollo el checkout tiene que funcionar con cualquier moneda
+        que tenga el catálogo."""
+        from app.services.plans import CURRENCY
+
+        return CURRENCY
+
     async def create_checkout(
         self,
         plan: dict,

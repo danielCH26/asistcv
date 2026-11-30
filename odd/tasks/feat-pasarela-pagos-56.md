@@ -1,5 +1,15 @@
 # Feature: Pasarela de pagos (#56) — v2.0 slice 1
 
+> **Estado (nov 2026): la decisión de vendor cambió.** Lo que este documento
+> planner "descartado" terminó siendo la vía activa: **Wompi sí funciona con
+> persona natural en Colombia** (E2E verificado el 2026-11-24, sandbox y
+> producción) y es la pasarela activa. Lemon Squeezy —la que este slice puso
+> primero— **cerró el alta de tiendas el 16-nov-2026** y deja de cobrar el
+> 31-mar-2027, así que hoy no hay pasarela en dólares disponible (su sucesor,
+> Stripe Managed Payments, no está en Colombia). El catálogo quedó en **COP**
+> (`CURRENCY = "cop"` en `app/services/plans.py`). Alternativas USD
+> investigadas para cuando haga falta: Polar, Paddle, Dodo Payments, Creem.
+
 > **Issue #56**: pasarela Colombia (PSE / Nequi / Daviplata vía Wompi/Bold/PayU o Stripe+PSE).
 > **Alcance ampliado**: USD/global (Job Seekers no-CO + Recruiters internacionales) → segunda pasarela necesaria. Decisión arquitectónica: **abstraer BillingProvider** para no acoplarse a un único vendor.
 

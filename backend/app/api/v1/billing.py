@@ -34,18 +34,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_current_user
 from app.core.config import get_settings
+from app.core.logging import get_logger
 from app.db.models import PaymentMethod, Subscription, User
 from app.services import tier_limits
 from app.services.billing_provider import (
     VALID_PROVIDER_IDS,
+    BillingProvider,
     CheckoutUrls,
     ProviderNotConfiguredError,
     get_billing_provider,
 )
-from app.services.providers.cop_prices import cop_price
+from app.services.plans import PLANS_CATALOG
 from app.services.rls_context import bind_rls_context, set_rls_service
 
 router = APIRouter(prefix="/billing", tags=["billing"])
+
+logger = get_logger("app.api.v1.billing")
 
 
 # === Request/Response Models ===
@@ -102,78 +106,120 @@ class PlanResponse(BaseModel):
     plan_id: str
     name: str
     tier: str
-    price_cents: int
+    # El precio en la moneda que se cobra AHORA (`currency`): pesos
+    # colombianos (29.000) mientras la pasarela sea Wompi. El precio en
+    # centavos de dólar viene abajo, para cuando el producto pase a una
+    # pasarela en dólares.
+    price_cop: int = 0
+    # Precio en centavos de dólar (9 USD = 900).
+    price_cents: int = 0
+    # La moneda que se cobra y se muestra: "cop" o "usd". Dice cuál de los
+    # dos precios de arriba es el vivo.
     currency: str
     interval: str
     features: list[str]
     limits: dict[str, Any]
-    # Precio en pesos colombianos, para las pasarelas que cobran en COP
-    # (Wompi, Mercado Pago). El catálogo oficial está en USD cents porque las
-    # pasarelas globales cobran en dólares; esta tabla es la traducción a COP
-    # y la misma que usan los providers (app/services/providers/cop_prices.py).
-    # 0 = plan gratuito.
-    price_cop: int = 0
+
+
+# === Resolución de la pasarela ===
+
+# Orden en que se prueban las pasarelas cuando la activa no puede cobrar el
+# catálogo. Solo pasarelas de cobro real: ``mock`` queda afuera a propósito —
+# nunca puede ser el plan B de un cobro en producción, porque el checkout
+# "funciona", el usuario ve una sesión de pago y nadie cobra nada.
+_FALLBACK_PROVIDER_ORDER = ("wompi", "mercadopago", "stripe", "lemon_squeezy")
+
+
+def _resolve_checkout_provider(
+    *,
+    explicit_provider: str | None,
+    plan_currency: str,
+    country_code: str,
+) -> tuple[BillingProvider, str]:
+    """Elige la pasarela que va a cobrar este plan.
+
+    **La moneda del catálogo manda.** Una pasarela que cobre en otra moneda no
+    puede cobrar estos planes: el usuario vería una cifra en una moneda y
+    pagaría en otra. Por eso la pasarela tiene que coincidir con la moneda del
+    plan (``BillingProvider.charges_currency``).
+
+    ``BILLING_PROVIDER_ACTIVE`` es una *preferencia*, no una condena: si la
+    pasarela activa no puede cobrar este catálogo —porque está en otra moneda,
+    porque no está configurada o porque no cubre el país—, se prueba la
+    siguiente que sí pueda. Sin esta cadena, un valor viejo de esa variable
+    deja el checkout entero muerto (503 o 400) sin que nadie pueda comprar.
+
+    Un ``provider`` explícito en la petición es una *instrucción*: si esa
+    pasarela no puede cobrar, se responde 400 y no se cobra con otra en
+    silencio.
+    """
+    settings = get_settings()
+    preferred = explicit_provider or settings.billing_provider_active
+
+    candidates: list[str] = []
+    if explicit_provider:
+        # Una pasarela explícita es una instrucción: solo se prueba esa.
+        candidates.append(explicit_provider)
+    else:
+        for pid in (preferred, *_FALLBACK_PROVIDER_ORDER):
+            if not pid or pid in candidates:
+                continue
+            # `mock` solo entra si es la pasarela activa: nunca como fallback.
+            if pid == "mock" and pid != preferred:
+                continue
+            candidates.append(pid)
+
+    rejections: list[str] = []
+    for pid in candidates:
+        try:
+            provider = get_billing_provider(pid)
+        except ProviderNotConfiguredError:
+            rejections.append(f"'{pid}' no está configurada")
+            continue
+        except ValueError as exc:
+            rejections.append(str(exc))
+            continue
+
+        provider_currency = provider.charges_currency.lower()
+        if provider_currency != plan_currency:
+            if explicit_provider:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Provider '{pid}' charges in {provider_currency.upper()} "
+                        f"but this plan is priced in {plan_currency.upper()}"
+                    ),
+                )
+            rejections.append(f"'{pid}' cobra en {provider_currency.upper()}")
+            continue
+
+        if not provider.supports_country(country_code):
+            if explicit_provider:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Provider '{pid}' not available in {country_code}",
+                )
+            rejections.append(f"'{pid}' no cubre {country_code}")
+            continue
+
+        return provider, pid
+
+    logger.warning(
+        "billing_checkout_sin_pasarela",
+        preferred=preferred,
+        plan_currency=plan_currency,
+        country=country_code,
+        rejections=rejections,
+    )
+    raise HTTPException(status_code=503, detail="PAYMENT_PROVIDER_UNCONFIGURED")
 
 
 # === Public Endpoints ===
 
-PLANS_CATALOG = [
-    {
-        "plan_id": "free",
-        "name": "Free",
-        "tier": "free",
-        "price_cents": 0,
-        "price_cop": 0,
-        "currency": "usd",
-        "interval": "month",
-        "features": ["3 matches/month", "Basic CV analysis"],
-        "limits": {"matches_per_month": 3, "analyses_per_month": 1},
-    },
-    {
-        "plan_id": "job_seeker_monthly",
-        "name": "Job Seeker Monthly",
-        "tier": "job_seeker_monthly",
-        "price_cents": 900,
-        "price_cop": cop_price("job_seeker_monthly"),
-        "currency": "usd",
-        "interval": "month",
-        "features": ["50 matches/month", "Priority analysis", "Email support"],
-        "limits": {"matches_per_month": 50, "analyses_per_month": 10},
-    },
-    {
-        "plan_id": "recruiter_starter",
-        "name": "Recruiter Starter",
-        "tier": "recruiter_starter",
-        "price_cents": 2900,
-        "price_cop": cop_price("recruiter_starter"),
-        "currency": "usd",
-        "interval": "month",
-        "features": ["50 candidate matches", "Unlimited analyses", "Email support"],
-        "limits": {"matches_per_month": 50, "analyses_per_month": None},
-    },
-    {
-        "plan_id": "recruiter_business",
-        "name": "Recruiter Business",
-        "tier": "recruiter_business",
-        "price_cents": 9900,
-        "price_cop": cop_price("recruiter_business"),
-        "currency": "usd",
-        "interval": "month",
-        "features": ["200 candidate matches", "Unlimited analyses", "Priority support"],
-        "limits": {"matches_per_month": 200, "analyses_per_month": None},
-    },
-    {
-        "plan_id": "recruiter_agency",
-        "name": "Recruiter Agency",
-        "tier": "recruiter_agency",
-        "price_cents": 29900,
-        "price_cop": cop_price("recruiter_agency"),
-        "currency": "usd",
-        "interval": "month",
-        "features": ["Unlimited matches", "Unlimited analyses", "Dedicated support"],
-        "limits": {"matches_per_month": None, "analyses_per_month": None},
-    },
-]
+# El catálogo vive en app/services/plans.py porque los providers de cobro
+# necesitan los mismos precios: si el catálogo fuera una lista local de
+# este módulo, cada provider llevaría su propia copia y el mismo plan se
+# cobraría a precios distintos según el botón que el usuario pulse.
 
 
 @router.get("/plans", response_model=list[PlanResponse])
@@ -251,59 +297,38 @@ async def create_checkout(
     cancel_url = f"{settings.frontend_url}/billing"
 
     # Resolve provider: body takes precedence over query, query over active setting
-    effective_provider = request.provider or provider
+    explicit_provider = request.provider or provider
 
     # Country code for provider selection (defaults to CO for Latin America)
     country_code = (request.country_code or "CO").upper()
 
-    # If no explicit provider, use active provider but validate country support
-    if not effective_provider:
-        effective_provider = settings.billing_provider_active
-    else:
-        # Validate requested provider exists
-        if effective_provider not in VALID_PROVIDER_IDS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown provider: {effective_provider}. Valid: {sorted(VALID_PROVIDER_IDS)}",
-            )
-
-    try:
-        billing_provider = get_billing_provider(effective_provider)
-    except ProviderNotConfiguredError:
-        raise HTTPException(
-            status_code=503,
-            detail="PAYMENT_PROVIDER_UNCONFIGURED",
-        )
-    except ValueError as exc:
+    # Validate requested provider exists
+    if explicit_provider and explicit_provider not in VALID_PROVIDER_IDS:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
-        )
-
-    # Validate provider supports the user's country
-    if not billing_provider.supports_country(country_code):
-        # Find an alternative provider that supports the country
-        alternative_provider = None
-        for pid in ["lemon_squeezy", "mercadopago", "wompi"]:
-            try:
-                alt = get_billing_provider(pid)
-                if alt.supports_country(country_code):
-                    alternative_provider = pid
-                    break
-            except ProviderNotConfiguredError:
-                continue
-
-        if alternative_provider:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Provider '{effective_provider}' not available in {country_code}. Try: {alternative_provider}",
-            )
-        raise HTTPException(
-            status_code=400,
-            detail=f"No payment provider available for country: {country_code}",
+            detail=f"Unknown provider: {explicit_provider}. Valid: {sorted(VALID_PROVIDER_IDS)}",
         )
 
     plan = next(p for p in PLANS_CATALOG if p["plan_id"] == request.plan_id)
+
+    # La pasarela tiene que cobrar en la moneda del catálogo. Hoy el
+    # catálogo está en COP (`currency: "cop"`) porque la pasarela activa es
+    # Wompi; si el día de mañana el catálogo pasa a USD, una pasarela en
+    # COP dejaría de servir. Sin esta guarda, el checkout crearía una
+    # sesión con un monto que la pasarela no va a cobrar, y el usuario vería
+    # una cifra en una moneda y pagaría en otra.
+    plan_currency = str(plan["currency"]).lower()
+
+    # La pasarela activa es una preferencia: si no puede cobrar este catálogo
+    # (moneda distinta, sin credenciales o sin cobertura del país), se prueba
+    # la siguiente configurada que sí pueda. Una `provider` explícita en la
+    # petición es una instrucción y se respeta o se responde 400.
+    billing_provider, effective_provider = _resolve_checkout_provider(
+        explicit_provider=explicit_provider,
+        plan_currency=plan_currency,
+        country_code=country_code,
+    )
+
     user_dict = {"id": user_id, "email": customer_email}
     return_urls = CheckoutUrls(success_url=success_url, cancel_url=cancel_url)
 

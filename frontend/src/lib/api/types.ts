@@ -171,16 +171,18 @@ export interface Plan {
 	plan_id: string;
 	name: string;
 	tier: string;
-	price_cents: number;
+	/** Precio en pesos colombianos (0 = plan gratuito). Es el precio que
+	 *  cobra Wompi y el que se muestra mientras la moneda del plan sea COP. */
+	price_cop?: number;
+	/** Precio en centavos de dólar (9 USD = 900). Vive en el catálogo para
+	 *  cuando el producto pase a una pasarela que cobre en dólares. */
+	price_cents?: number;
+	/** La moneda que se cobra y se muestra: "cop" o "usd". Dice cuál de los
+	 *  dos precios de arriba es el vivo. */
 	currency: string;
 	interval: string;
 	features: string[];
 	limits: Record<string, unknown>;
-	/** Precio en pesos colombianos (0 = plan gratuito). Es el precio que
-	 *  cobran Wompi y Mercado Pago; el catálogo oficial está en USD.
-	 *  Opcional porque un backend anterior al cambio no lo manda, y la
-	 *  portada no debe pintar un precio que no existe. */
-	price_cop?: number;
 }
 
 export interface SubscriptionInfo {

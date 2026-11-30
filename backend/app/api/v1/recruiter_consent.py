@@ -16,8 +16,11 @@ from app.schemas.recruiter import ConsentRequest, ConsentResponse
 
 router = APIRouter(prefix="/recruiter/consent", tags=["recruiter-consent"])
 
-# Current ToS version - in production, this would come from config
-CURRENT_TOS_VERSION = "v1.2"
+# Versión vigente de los Términos. Tiene que coincidir con la que muestra el
+# frontend (/terms, `src/lib/i18n/legal.ts`): es lo que queda registrado en
+# `recruiter_consents.tos_version` cuando un reclutador acepta.
+# v1.1 (30-nov-2026): catálogo en COP y pago con Wompi.
+CURRENT_TOS_VERSION = "1.1"
 
 
 def _audit_log(

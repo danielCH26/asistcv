@@ -102,6 +102,25 @@ class BillingProvider(ABC):
 
     provider_id: ClassVar[str]
 
+    @property
+    def charges_currency(self) -> str:
+        """Moneda en la que la pasarela hace el cobro (ISO 4217 en minúsculas).
+
+        No es un detalle de formato: es lo que decide si una pasarela puede
+        cobrar el catálogo. El catálogo de eptus está en COP, así que una
+        pasarela que solo cobra en USD no puede cobrar estos planes — y el
+        checkout lo rechaza antes de armar la sesión, en vez de mandar una
+        transacción con un monto que la pasarela no va a cobrar.
+
+        Pasarelas en COP: Wompi y Mercado Pago (Wompi Colombia documenta que
+        "la única moneda disponible actualmente es COP"; Mercado Pago cobra
+        en la moneda local del país de la cuenta).
+
+        Pasarelas en USD: Stripe, Lemon Squeezy (legada: cerró los registros
+        de tiendas nuevas en noviembre de 2026).
+        """
+        return "usd"
+
     @abstractmethod
     async def create_checkout(
         self,

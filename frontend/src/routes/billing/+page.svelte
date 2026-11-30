@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { _ } from 'svelte-i18n';
+	import { _, locale } from 'svelte-i18n';
 	import { apiClient } from '$api/client';
 	import { ApiError, type Plan, type SubscriptionInfo } from '$api/types';
+	import { formatPlanPrice, planPrice } from '$lib/billing/plan-price';
 	import { requireSession } from '$stores/session';
 
 	let ready = false;
@@ -11,6 +12,7 @@
 	let loadError = '';
 
 	let selectedPlan: string | null = null;
+	// El pago es con Wompi: tarjeta o PSE (transferencia bancaria).
 	let paymentMethod: 'card' | 'pse' = 'card';
 	let checkoutBusy = false;
 	let checkoutError = '';
@@ -23,10 +25,12 @@
 		plansSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
+	/** El precio en la moneda en que se cobra (hoy, pesos). La cifra que ve
+	 *  el usuario es la que le cobran: ni un número suelto ni otra moneda. */
 	function priceLabel(plan: Plan): string {
-		if (plan.price_cents === 0) return $_('billing.free');
-		const value = (plan.price_cents / 100).toFixed(0);
-		return `${plan.currency.toUpperCase()} ${value} / ${plan.interval}`;
+		const price = planPrice(plan);
+		if (!price || price.amount === 0) return $_('billing.free');
+		return `${formatPlanPrice(price.amount, price.currency, $locale)} ${$_('billing.perMonth')}`;
 	}
 
 	function usageLabel(): string {
@@ -127,6 +131,7 @@
 
 		<section class="billing__plans" bind:this={plansSection}>
 			<h2>{$_('billing.plansHeading')}</h2>
+			<p class="billing__note">{$_('billing.paymentNote')}</p>
 			<div class="billing__method">
 				<span>{$_('billing.paymentMethod')}:</span>
 				<label>
@@ -141,7 +146,8 @@
 
 			<div class="billing__grid">
 				{#each plans as plan (plan.plan_id)}
-					{#if plan.price_cents > 0}
+					{@const price = planPrice(plan)}
+					{#if price && price.amount > 0}
 						<article class="plan-card">
 							<h3>{plan.name}</h3>
 							<p class="plan-card__price">{priceLabel(plan)}</p>
@@ -254,6 +260,12 @@
 		margin: 0;
 		color: var(--error);
 		font-size: var(--text-sm);
+	}
+
+	.billing__note {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-ink-muted);
 	}
 
 	.billing__method {

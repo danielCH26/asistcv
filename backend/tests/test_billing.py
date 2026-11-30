@@ -53,6 +53,7 @@ from app.db.models import Subscription, UsageCounter, User
 from app.llm.schemas import Embedding, MatchAnalysis
 from app.main import app
 from app.services import stripe_client
+from app.services.billing_provider import _PROVIDER_CACHE
 
 JD_TEXT = (
     "Buscamos Python developer con 5 años de experiencia en FastAPI, "
@@ -234,8 +235,9 @@ def match_auth():
 def fake_stripe_checkout(monkeypatch, settings):
     """Capture params passed to stripe.checkout.Session.create.
 
-    Patched below the stripe_client wrapper so the real price mapping, pse
-    config, and idempotency passthrough stay under test.
+    Stripe cobra en USD y el catálogo está en COP, así que el endpoint ya no
+    lo usa: la cobertura de su wrapper vive en su propio test. Este fixture
+    queda para ese test.
     """
     calls: list[dict] = []
 
@@ -249,13 +251,40 @@ def fake_stripe_checkout(monkeypatch, settings):
     return calls
 
 
+@pytest.fixture
+def fake_wompi_checkout(monkeypatch, settings):
+    """Capture the params Wompi receives, with Wompi as the active provider.
+
+    Wompi es la pasarela activa y la que cobra en la moneda del catálogo
+    (COP), así que es la que ve el endpoint en los tests de checkout. El
+    Web Checkout se arma localmente —no hay HTTP—, así que capturar los
+    kwargs con los que se construyó la URL es ver lo que se le pasó a la
+    pasarela.
+    """
+    calls: list[dict] = []
+
+    def _capture(self, **kwargs):
+        calls.append(kwargs)
+        return f"https://checkout.wompi.co/p/?reference={kwargs['reference']}"
+
+    monkeypatch.setattr(settings, "wompi_private_key", "prv_test_placeholder")
+    monkeypatch.setattr(settings, "wompi_public_key", "pub_test_placeholder")
+    monkeypatch.setattr(settings, "wompi_integrity_key", "integ_test_placeholder")
+    monkeypatch.setattr(settings, "billing_provider_active", "wompi")
+    monkeypatch.setattr(
+        "app.services.wompi_client.WompiClient.build_web_checkout_url", _capture
+    )
+    return calls
+
+
 # === Checkout tests ===
 
 
 async def test_checkout_creates_session_seeker(
-    async_client, clean_db, billing_user, fake_stripe_checkout, settings
+    async_client, clean_db, billing_user, fake_wompi_checkout
 ):
-    """POST /v1/billing/checkout plan=seeker_monthly -> 200 + right price."""
+    """POST /v1/billing/checkout plan=seeker_monthly -> 200 + el precio del
+    catálogo en pesos (29.000 COP son 2.900.000 centavos)."""
     response = await async_client.post(
         "/v1/billing/checkout",
         json={"plan_id": "job_seeker_monthly"},
@@ -264,26 +293,21 @@ async def test_checkout_creates_session_seeker(
 
     assert response.status_code == 200
     data = response.json()
-    assert data["checkout_url"] == "https://checkout.stripe.com/test"
+    assert data["checkout_url"].startswith("https://checkout.wompi.co/p/")
 
-    assert len(fake_stripe_checkout) == 1
-    params = fake_stripe_checkout[0]
-    assert params["mode"] == "subscription"
-    assert params["line_items"] == [
-        {"price": settings.stripe_price_job_seeker_monthly, "quantity": 1}
-    ]
-    assert params["metadata"] == {
-        "user_id": str(billing_user.id),
-        "plan_id": "job_seeker_monthly",
-    }
+    assert len(fake_wompi_checkout) == 1
+    params = fake_wompi_checkout[0]
+    assert params["amount_in_cents"] == 2_900_000
+    assert params["currency"] == "COP"
+    assert params["reference"].startswith(f"{billing_user.id}_job_seeker_monthly_")
     assert params["customer_email"] == billing_user.email
-    assert params["payment_method_types"] == ["card"]
 
 
 async def test_checkout_pse_payment_method(
-    async_client, clean_db, billing_user, fake_stripe_checkout
+    async_client, clean_db, billing_user, fake_wompi_checkout
 ):
-    """payment_method=pse -> Stripe receives the pse config."""
+    """payment_method=pse -> el checkout se crea (Wompi deja elegir el
+    método al usuario en su página; el backend valida que sea soportado)."""
     response = await async_client.post(
         "/v1/billing/checkout",
         json={"plan_id": "job_seeker_monthly", "payment_method": "pse"},
@@ -291,9 +315,116 @@ async def test_checkout_pse_payment_method(
     )
 
     assert response.status_code == 200
-    params = fake_stripe_checkout[0]
-    assert params["payment_method_types"] == ["pse"]
-    assert params["payment_method_options"] == {"pse": {"country": "CO"}}
+    assert len(fake_wompi_checkout) == 1
+
+
+async def test_checkout_rejects_a_provider_that_does_not_charge_in_the_catalog_currency(
+    async_client, clean_db, billing_user, settings, monkeypatch
+):
+    """El catálogo está en COP (lo que cobra Wompi): una pasarela en USD no
+    puede cobrarlo.
+
+    Sin esta guarda, el checkout crearía una sesión con un monto que la
+    pasarela no va a cobrar, y el usuario vería una cifra en pesos y pagaría
+    en otra moneda.
+    """
+    monkeypatch.setattr(settings, "lemon_squeezy_api_key", "key_test_placeholder")
+    monkeypatch.setattr(settings, "lemon_squeezy_store_id", "store_test")
+    monkeypatch.setattr(settings, "billing_provider_active", "lemon_squeezy")
+
+    response = await async_client.post(
+        "/v1/billing/checkout",
+        json={"plan_id": "job_seeker_monthly", "provider": "lemon_squeezy"},
+        headers=_auth_header(billing_user),
+    )
+
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "USD" in detail
+    assert "COP" in detail
+
+
+async def test_checkout_falls_back_when_the_active_provider_cannot_charge_the_catalogue(
+    async_client, clean_db, billing_user, fake_wompi_checkout, settings, monkeypatch
+):
+    """La pasarela activa es una *preferencia*, no una condena.
+
+    Lemon Squeezy cobra en USD y el catálogo está en COP: si queda como
+    pasarela activa (un valor viejo en ``BILLING_PROVIDER_ACTIVE``), el
+    checkout tiene que caer en Wompi, que sí cobra en pesos. Si no, el cobro
+    queda muerto con un 400 y nadie puede comprar.
+    """
+    monkeypatch.setattr(settings, "lemon_squeezy_api_key", "key_test_placeholder")
+    monkeypatch.setattr(settings, "lemon_squeezy_store_id", "store_test")
+    monkeypatch.setattr(settings, "billing_provider_active", "lemon_squeezy")
+    _PROVIDER_CACHE.clear()
+
+    response = await async_client.post(
+        "/v1/billing/checkout",
+        json={"plan_id": "job_seeker_monthly"},
+        headers=_auth_header(billing_user),
+    )
+
+    assert response.status_code == 200
+    assert len(fake_wompi_checkout) == 1
+    assert fake_wompi_checkout[0]["currency"] == "COP"
+    assert fake_wompi_checkout[0]["amount_in_cents"] == 2_900_000
+
+
+async def test_checkout_falls_back_when_the_active_provider_is_not_configured(
+    async_client, clean_db, billing_user, fake_wompi_checkout, settings, monkeypatch
+):
+    """Una pasarela activa sin credenciales tampoco puede cobrar.
+
+    Lemon Squeezy dejó de dar de alta tiendas: si quedó como pasarela activa
+    sin llaves cargadas, el checkout tiene que continuar por Wompi en vez de
+    devolver 503 y dejar el producto sin forma de cobrar.
+    """
+    monkeypatch.setattr(settings, "lemon_squeezy_api_key", None)
+    monkeypatch.setattr(settings, "lemon_squeezy_store_id", None)
+    monkeypatch.setattr(settings, "billing_provider_active", "lemon_squeezy")
+    _PROVIDER_CACHE.clear()
+
+    response = await async_client.post(
+        "/v1/billing/checkout",
+        json={"plan_id": "job_seeker_monthly"},
+        headers=_auth_header(billing_user),
+    )
+
+    assert response.status_code == 200
+    assert len(fake_wompi_checkout) == 1
+    assert fake_wompi_checkout[0]["currency"] == "COP"
+
+
+async def test_checkout_503_when_no_configured_provider_can_charge_the_catalogue(
+    async_client, clean_db, billing_user, settings, monkeypatch
+):
+    """Sin ninguna pasarela configurada en la moneda del catálogo, 503.
+
+    El `mock` no cuenta: nunca puede ser el plan B de un cobro, porque el
+    checkout "funciona", el usuario ve una sesión de pago y nadie cobra nada.
+    """
+    for attr in (
+        "wompi_private_key",
+        "wompi_public_key",
+        "wompi_integrity_key",
+        "lemon_squeezy_api_key",
+        "lemon_squeezy_store_id",
+        "stripe_secret_key",
+        "mercadopago_access_token",
+    ):
+        monkeypatch.setattr(settings, attr, None)
+    monkeypatch.setattr(settings, "billing_provider_active", "lemon_squeezy")
+    _PROVIDER_CACHE.clear()
+
+    response = await async_client.post(
+        "/v1/billing/checkout",
+        json={"plan_id": "job_seeker_monthly"},
+        headers=_auth_header(billing_user),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "PAYMENT_PROVIDER_UNCONFIGURED"
 
 
 async def test_checkout_requires_auth(async_client, clean_db):
@@ -307,7 +438,7 @@ async def test_checkout_requires_auth(async_client, clean_db):
 
 
 async def test_checkout_unverified_user_403(
-    async_client, clean_db, unverified_billing_user, fake_stripe_checkout
+    async_client, clean_db, unverified_billing_user, fake_wompi_checkout
 ):
     """C3 / issue #46: an unverified user is rejected with 403, never 500.
 
@@ -327,18 +458,18 @@ async def test_checkout_unverified_user_403(
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Email verification required to purchase plans"
-    # Stripe must not be called for an unverified user
-    assert fake_stripe_checkout == []
+    # La pasarela no debe tocar para un usuario sin verificar
+    assert fake_wompi_checkout == []
 
 
 async def test_checkout_verified_user_completes(
-    async_client, clean_db, billing_user, fake_stripe_checkout, settings
+    async_client, clean_db, billing_user, fake_wompi_checkout
 ):
-    """Verified user → checkout creates a Stripe session.
+    """Verified user → checkout creates a Wompi session.
 
     The endpoint resolves ``email`` and ``email_verified_at`` from the
     User row loaded via ``_load_user``; this test asserts both reach
-    Stripe and the metadata is right.
+    Wompi.
     """
     response = await async_client.post(
         "/v1/billing/checkout",
@@ -347,14 +478,14 @@ async def test_checkout_verified_user_completes(
     )
 
     assert response.status_code == 200
-    assert len(fake_stripe_checkout) == 1
-    params = fake_stripe_checkout[0]
+    assert len(fake_wompi_checkout) == 1
+    params = fake_wompi_checkout[0]
     assert params["customer_email"] == billing_user.email
-    assert params["metadata"]["user_id"] == str(billing_user.id)
+    assert params["reference"].startswith(f"{billing_user.id}_job_seeker_monthly_")
 
 
 async def test_checkout_invalid_plan_rejected(
-    async_client, clean_db, billing_user, fake_stripe_checkout
+    async_client, clean_db, billing_user, fake_wompi_checkout
 ):
     """Unknown plan_id is rejected with 400 by the endpoint validation.
 
@@ -369,13 +500,18 @@ async def test_checkout_invalid_plan_rejected(
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid plan_id"
-    assert fake_stripe_checkout == []
+    assert fake_wompi_checkout == []
 
 
 async def test_checkout_idempotency_key_passthrough(
-    async_client, clean_db, billing_user, fake_stripe_checkout
+    async_client, clean_db, billing_user, fake_wompi_checkout
 ):
-    """Same Idempotency-Key twice -> the same key reaches Stripe both times."""
+    """Same Idempotency-Key twice -> the same Wompi reference both times.
+
+    Wompi no tiene campo de idempotencia: la llave se hashea dentro de la
+    reference, así que la misma llave da la misma referencia (y la misma
+    transacción), y nunca viaja en crudo.
+    """
     headers = {**_auth_header(billing_user), "Idempotency-Key": "idem-key-123"}
 
     first = await async_client.post(
@@ -387,9 +523,40 @@ async def test_checkout_idempotency_key_passthrough(
 
     assert first.status_code == 200
     assert second.status_code == 200
-    assert len(fake_stripe_checkout) == 2
-    assert fake_stripe_checkout[0]["idempotency_key"] == "idem-key-123"
-    assert fake_stripe_checkout[1]["idempotency_key"] == "idem-key-123"
+    assert len(fake_wompi_checkout) == 2
+    assert fake_wompi_checkout[0]["reference"] == fake_wompi_checkout[1]["reference"]
+    assert fake_wompi_checkout[0]["reference"] != "idem-key-123"
+
+
+async def test_stripe_wrapper_maps_the_plan_and_the_pse(fake_stripe_checkout, settings):
+    """El wrapper de Stripe traduce el plan a su price id y arma el PSE.
+
+    Stripe cobra en USD y el catálogo está en COP, así que el endpoint no lo
+    usa: la cobertura de su wrapper vive acá, no en los tests del endpoint.
+    """
+    from app.services import stripe_client
+
+    result = await stripe_client.create_checkout_session(
+        user_id=7,
+        plan_id="job_seeker_monthly",
+        payment_method="pse",
+        customer_email="comprador@example.com",
+        success_url="https://asistcv.app/ok",
+        cancel_url="https://asistcv.app/cancel",
+        idempotency_key="idem-key-123",
+    )
+
+    assert result["checkout_url"] == "https://checkout.stripe.com/test"
+    assert len(fake_stripe_checkout) == 1
+    params = fake_stripe_checkout[0]
+    assert params["mode"] == "subscription"
+    assert params["line_items"] == [
+        {"price": settings.stripe_price_job_seeker_monthly, "quantity": 1}
+    ]
+    assert params["metadata"] == {"user_id": "7", "plan_id": "job_seeker_monthly"}
+    assert params["payment_method_types"] == ["pse"]
+    assert params["payment_method_options"] == {"pse": {"country": "CO"}}
+    assert params["idempotency_key"] == "idem-key-123"
 
 
 # === Subscription endpoint tests ===
@@ -558,8 +725,12 @@ async def test_plans_endpoint_seeker_tier(async_client, clean_db, billing_user):
     plan = plans[0]
     assert plan["plan_id"] == "job_seeker_monthly"
     assert plan["name"] == "Job Seeker Monthly"
+    # El precio que se cobra y se muestra: pesos (Wompi). El de dólares
+    # viene en `price_cents` para cuando el producto pase a una pasarela
+    # en USD, pero `currency` dice cuál de los dos es el vivo.
+    assert plan["price_cop"] == 29_000
     assert plan["price_cents"] == 900
-    assert plan["currency"] == "usd"
+    assert plan["currency"] == "cop"
     assert plan["interval"] == "month"
     assert plan["limits"] == {"matches_per_month": 50, "analyses_per_month": 10}
 

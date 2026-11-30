@@ -108,6 +108,10 @@ def test_provider_requires_the_access_token(settings, monkeypatch) -> None:
 
 # === Checkout ===
 
+# Mercado Pago cobra en la moneda local (COP en Colombia): el plan trae su
+# precio en pesos. El catálogo de eptus está en USD.
+COP_PLAN = {"plan_id": "job_seeker_monthly", "price_cop": 29_000}
+
 
 async def test_create_checkout_builds_the_preference(mp_settings) -> None:
     """La preferencia lleva el precio en pesos y la referencia con user+plan."""
@@ -116,7 +120,7 @@ async def test_create_checkout_builds_the_preference(mp_settings) -> None:
     provider._client = client
 
     session = await provider.create_checkout(
-        plan={"plan_id": "job_seeker_monthly"},
+        plan=COP_PLAN,
         user={"id": 7, "email": "comprador@example.com"},
         return_urls=CheckoutUrls(
             success_url="https://eptus.app/ok", cancel_url="https://eptus.app/cancel"
@@ -143,6 +147,25 @@ async def test_create_checkout_builds_the_preference(mp_settings) -> None:
     assert payload["metadata"]["plan_id"] == "job_seeker_monthly"
 
 
+async def test_create_checkout_rejects_a_plan_without_a_cop_price(mp_settings) -> None:
+    """Un plan sin precio en pesos no se puede cobrar en Mercado Pago: la
+    cuenta colombiana cobra en moneda local."""
+    provider = MercadoPagoProvider()
+    client = _fake_client()
+    provider._client = client
+
+    with pytest.raises(ValueError, match="COP"):
+        await provider.create_checkout(
+            plan={"plan_id": "job_seeker_monthly", "price_cents": 900},
+            user={"id": 7, "email": "comprador@example.com"},
+            return_urls=CheckoutUrls(
+                success_url="https://eptus.app/ok", cancel_url="https://eptus.app/cancel"
+            ),
+        )
+
+    client.create_preference.assert_not_awaited()
+
+
 async def test_create_checkout_prefers_the_idempotency_key(mp_settings) -> None:
     """La reference no puede ser el idempotency key crudo: perdería user+plan."""
     provider = MercadoPagoProvider()
@@ -150,7 +173,7 @@ async def test_create_checkout_prefers_the_idempotency_key(mp_settings) -> None:
     provider._client = client
 
     await provider.create_checkout(
-        plan={"plan_id": "job_seeker_monthly"},
+        plan=COP_PLAN,
         user={"id": 7, "email": "comprador@example.com"},
         return_urls=CheckoutUrls(success_url="https://eptus.app/ok", cancel_url="x"),
         idempotency_key="idem-123",

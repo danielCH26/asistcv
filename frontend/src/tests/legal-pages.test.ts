@@ -27,7 +27,7 @@ describe('páginas legales (locale por defecto: es)', () => {
 
 		expect(screen.getByText(/cinco \(5\) días hábiles/i)).toBeTruthy();
 		expect(screen.getByText(/Ley 1480 de 2011/i)).toBeTruthy();
-		expect(screen.getByText(/Wompi y Mercado Pago/i)).toBeTruthy();
+		expect(screen.getByText(/Wompi, con tarjeta o PSE/i)).toBeTruthy();
 		expect(screen.getByText(/29\.000 COP\/mes/)).toBeTruthy();
 	});
 

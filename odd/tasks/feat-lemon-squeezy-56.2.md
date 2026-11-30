@@ -1,5 +1,12 @@
 # Feature: Lemon Squeezy provider (#56 slice 2)
 
+> **Estado (nov 2026): HISTÓRICO / sin altas nuevas.** Lemon Squeezy cerró el
+> alta de tiendas el **16-nov-2026** y deja de procesar pagos el **31-mar-2027**.
+> El slice está implementado y vive en el repo (provider, cliente, webhook y
+> sus tests), pero **no se puede dar de alta**: no hay tienda nueva. Hoy el
+> producto cobra en **COP con Wompi** (catálogo en `app/services/plans.py`,
+> `CURRENCY = "cop"`). Este documento queda como registro de lo implementado.
+
 > **Issue #56** slice 2. Predecesor: slice 1 (`88b4ef7`, BillingProvider adapter en main).
 > **Objetivo**: `LemonSqueezyProvider` funcional (MoR, USD/global, persona natural OK) + migración 028 + endpoints de billing de usuario.
 

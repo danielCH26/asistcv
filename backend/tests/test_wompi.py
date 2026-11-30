@@ -83,6 +83,10 @@ def test_provider_requires_the_keys(settings, monkeypatch) -> None:
 
 # === Checkout ===
 
+# Wompi solo cobra en COP: el plan trae su precio en pesos. El catálogo de
+# eptus está en USD, así que un plan sin `price_cop` no se puede cobrar acá.
+COP_PLAN = {"plan_id": "job_seeker_monthly", "price_cop": 29_000}
+
 
 async def test_create_checkout_builds_the_reference_and_calls_the_client(
     wompi_settings,
@@ -93,7 +97,7 @@ async def test_create_checkout_builds_the_reference_and_calls_the_client(
     provider._client = client
 
     session = await provider.create_checkout(
-        plan={"plan_id": "job_seeker_monthly"},
+        plan=COP_PLAN,
         user={"id": 7, "email": "comprador@example.com"},
         return_urls=CheckoutUrls(
             success_url="https://asistcv.app/ok", cancel_url="https://asistcv.app/cancel"
@@ -108,10 +112,31 @@ async def test_create_checkout_builds_the_reference_and_calls_the_client(
     client.build_web_checkout_url.assert_called_once()
     kwargs = client.build_web_checkout_url.call_args.kwargs
     assert kwargs["reference"].startswith("7_job_seeker_monthly_")
+    # Wompi cobra en COP: 29.000 pesos son 2.900.000 centavos.
     assert kwargs["amount_in_cents"] == 2_900_000
     assert kwargs["currency"] == "COP"
     assert kwargs["customer_email"] == "comprador@example.com"
     assert kwargs["redirect_url"] == "https://asistcv.app/ok"
+
+
+async def test_create_checkout_rejects_a_plan_without_a_cop_price(wompi_settings) -> None:
+    """Un plan sin precio en pesos no se puede cobrar en Wompi: la
+    transacción quedaría en una moneda distinta a la que se le mostró al
+    usuario."""
+    provider = WompiProvider()
+    client = _fake_client()
+    provider._client = client
+
+    with pytest.raises(ValueError, match="COP"):
+        await provider.create_checkout(
+            plan={"plan_id": "job_seeker_monthly", "price_cents": 900},
+            user={"id": 7, "email": "comprador@example.com"},
+            return_urls=CheckoutUrls(
+                success_url="https://asistcv.app/ok", cancel_url="https://asistcv.app/cancel"
+            ),
+        )
+
+    client.build_web_checkout_url.assert_not_called()
 
 
 async def test_create_checkout_prefers_the_idempotency_key(wompi_settings) -> None:
@@ -126,7 +151,7 @@ async def test_create_checkout_prefers_the_idempotency_key(wompi_settings) -> No
     provider._client = client
 
     await provider.create_checkout(
-        plan={"plan_id": "job_seeker_monthly"},
+        plan=COP_PLAN,
         user={"id": 7, "email": "comprador@example.com"},
         return_urls=CheckoutUrls(
             success_url="https://asistcv.app/ok", cancel_url="https://asistcv.app/cancel"
@@ -141,7 +166,7 @@ async def test_create_checkout_prefers_the_idempotency_key(wompi_settings) -> No
 
     # Misma key → misma referencia (idempotencia).
     await provider.create_checkout(
-        plan={"plan_id": "job_seeker_monthly"},
+        plan=COP_PLAN,
         user={"id": 7, "email": "comprador@example.com"},
         return_urls=CheckoutUrls(
             success_url="https://asistcv.app/ok", cancel_url="https://asistcv.app/cancel"

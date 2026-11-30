@@ -47,21 +47,21 @@ secrets "environment variables"; they are injected at runtime, not committed):
 | `AUDIT_CLEANUP_TOKEN` | **Required for the audit retention cron.** Compared with the `{"token": ...}` body of `POST /internal/audit/cleanup`. Must be byte-identical to the `AUDIT_CLEANUP_TOKEN` **Actions secret** on GitHub. |
 | `LLM_PROVIDER` | `groq` |
 | `REFRESH_TOKEN_RETENTION_DAYS` | Optional. Days of history kept for consumed/revoked rows in `users_refresh_tokens` by the `refresh-token-sweeper` cron. Defaults to `90`. Consumed/revoked rows are audit evidence, not active state, so the window is sized for incident response. **Active tokens are never deleted** — raising the value can never shorten a live session, and it does not affect the 30-day absolute session lifetime (`JWT_REFRESH_TTL`). |
-| `BILLING_PROVIDER_ACTIVE` | Billing provider switch. Set to `stripe` in production. `mock` is the default (local dev / tests). Slice 1 of issue #56. |
+| `BILLING_PROVIDER_ACTIVE` | Billing provider switch. En producción: `wompi` — es la pasarela que cobra en COP, la moneda del catálogo. `mock` es para local dev / tests. Es una **preferencia**: si la pasarela activa no puede cobrar el catálogo (otra moneda, sin credenciales o sin cobertura del país), el checkout prueba la siguiente configurada que sí pueda. Slice 1 de issue #56. |
 | `STRIPE_SECRET_KEY` | **Required for Stripe.** Stripe secret key (`sk_live_...` or `sk_test_...`). |
 | `STRIPE_WEBHOOK_SECRET` | **Required for Stripe.** Stripe webhook signing secret (`whsec_...`). |
 | `STRIPE_PRICE_JOB_SEEKER_MONTHLY` | Stripe Price ID for the job_seeker_monthly plan. |
 | `STRIPE_PRICE_RECRUITER_STARTER` | Stripe Price ID for the recruiter_starter plan. |
 | `STRIPE_PRICE_RECRUITER_BUSINESS` | Stripe Price ID for the recruiter_business plan. |
 | `STRIPE_PRICE_RECRUITER_AGENCY` | Stripe Price ID for the recruiter_agency plan. |
-| `LEMON_SQUEEZY_API_KEY` | Lemon Squeezy API key. Configure in slice 2 of issue #56. |
-| `LEMON_SQUEEZY_STORE_ID` | LS store ID. Configure in slice 2. |
-| `LEMON_SQUEEZY_WEBHOOK_SECRET` | LS webhook HMAC secret. Configure in slice 2. |
-| `LEMON_SQUEEZY_VARIANT_JOB_SEEKER_MONTHLY` | LS variant ID for job_seeker_monthly. Configure in slice 2. |
-| `LEMON_SQUEEZY_VARIANT_RECRUITER_STARTER` | LS variant ID for recruiter_starter. Configure in slice 2. |
-| `LEMON_SQUEEZY_VARIANT_RECRUITER_BUSINESS` | LS variant ID for recruiter_business. Configure in slice 2. |
-| `LEMON_SQUEEZY_VARIANT_RECRUITER_AGENCY` | LS variant ID for recruiter_agency. Configure in slice 2. |
-| `LEMON_SQUEEZY_TEST_MODE` | Use LS test-mode checkouts. Defaults to `true`; flip to `false` only when using live API keys. |
+| `LEMON_SQUEEZY_API_KEY` | **Legado.** Lemon Squeezy API key (Settings → API). Ya no se usa: LS cerró el alta de tiendas nuevas. |
+| `LEMON_SQUEEZY_STORE_ID` | **Legado.** LS store ID (Settings → Stores). |
+| `LEMON_SQUEEZY_WEBHOOK_SECRET` | **Legado.** LS webhook HMAC secret (Settings → Webhooks). |
+| `LEMON_SQUEEZY_VARIANT_JOB_SEEKER_MONTHLY` | **Legado.** LS variant ID for job_seeker_monthly. |
+| `LEMON_SQUEEZY_VARIANT_RECRUITER_STARTER` | **Legado.** LS variant ID for recruiter_starter. |
+| `LEMON_SQUEEZY_VARIANT_RECRUITER_BUSINESS` | **Legado.** LS variant ID for recruiter_business. |
+| `LEMON_SQUEEZY_VARIANT_RECRUITER_AGENCY` | **Legado.** LS variant ID for recruiter_agency. |
+| `LEMON_SQUEEZY_TEST_MODE` | **Legado.** Use LS test-mode checkouts. Defaults to `true`. |
 | `MERCADOPAGO_ACCESS_TOKEN` | **Required for Mercado Pago.** Access token (`APP_USR-...`) from the Mercado Pago dashboard. Without it the checkout with esta pasarela devuelve 503. |
 | `MERCADOPAGO_PUBLIC_KEY` | Mercado Pago public key (la que ve el navegador). |
 | `MERCADOPAGO_WEBHOOK_SECRET` | **Required for the Mercado Pago webhook.** Signing secret de la notificación. |
@@ -297,8 +297,49 @@ manual si algún día se retoma Clerk.
 
 Click **Save Changes** — Render redeploys automatically after env changes.
 
-> **Dónde encontrar cada valor en el dashboard de Lemon Squeezy**
+### Billing — Lemon Squeezy (LEGADO: cerró, ya no se puede dar de alta)
+
+> **Lemon Squeezy cerró el alta de tiendas nuevas el 16 de noviembre de 2026**
+> y deja de procesar pagos el **31 de marzo de 2027** (Stripe lo compró). Por eso
+> hoy **no hay pasarela en dólares disponible para eptus**: LS era la única que
+> funcionaba con persona natural y sin abrir SAS/LLC, y su sucesor (Stripe
+> Managed Payments) no está disponible en Colombia.
 >
+> El código de LS **no se borra**: el provider, el cliente y el webhook siguen
+> en el repo y sus tests siguen pasando, porque las suscripciones ya vendidas
+> tienen que seguir renovando y Cobrar hasta marzo de 2027. Lo que no se puede
+> es *darse de alta*: no hay tienda nueva, así que `LEMON_SQUEEZY_*` no se
+> configura en Render para el checkout.
+>
+> Con el catálogo en COP, Lemon Squeezy no puede cobrar estos planes: LS
+> cobra en USD y el catálogo está en pesos
+> (`BillingProvider.charges_currency`). Si alguien la pide explícitamente
+> (`POST /v1/billing/checkout` con `{"provider": "lemon_squeezy"}`), el checkout
+> responde **400** — es imposible que el usuario vea una cifra en pesos y le
+> cobren en dólares. Si solo está como `BILLING_PROVIDER_ACTIVE`, el checkout
+> la salta y sigue por Wompi (ver "la pasarela activa es una preferencia"
+> más abajo).
+
+| | Lemon Squeezy (legado) |
+|---|---|
+| Backend | `backend/app/services/lemon_squeezy_client.py` |
+| Provider | `backend/app/services/providers/lemon_squeezy.py` |
+| Webhook | `POST /api/v1/webhooks/lemonsqueezy` |
+| Firma | `X-Signature` (HMAC-SHA256) |
+| Monto | el de la variante en el dashboard de LS (debe coincidir con el catálogo) |
+| Moneda | USD |
+| Estado | sin altas nuevas desde el 16-nov-2026 · deja de cobrar el 31-mar-2027 |
+
+**Si algún día vuelve a hacer falta una pasarela en dólares**, el catálogo ya
+está preparado: en `backend/app/services/plans.py` se cambia `CURRENCY = "cop"`
+por `CURRENCY = "usd"` y se implementa el provider nuevo (los candidatos
+investigados: Polar, Paddle, Dodo Payments, Creem). El checkout valida la
+moneda, así que una pasarela nueva tiene que declarar `charges_currency =
+"usd"` para poder cobrar el catálogo en dólares.
+
+**Dónde encontrar cada valor en el dashboard de Lemon Squeezy** (solo para
+mantener las suscripciones vigentes)
+
 > | Valor | Dónde encontrarlo en el dashboard |
 > |---|---|
 > | `LEMON_SQUEEZY_API_KEY` | **Settings → API** → crear o copiar la clave `api_key`. |
@@ -306,26 +347,70 @@ Click **Save Changes** — Render redeploys automatically after env changes.
 > | `LEMON_SQUEEZY_WEBHOOK_SECRET` | **Settings → Webhooks** → signing secret (o crear un webhook nuevo para copiar el secret). |
 > | `LEMON_SQUEEZY_VARIANT_*` | **Products → [tu producto] → Variants** → hacer clic en la variante → copiar el ID numérico de la URL (ej. `/variants/12345`). |
 
-### Billing — Wompi y Mercado Pago (Colombia)
+### Billing — Wompi (COP, la pasarela activa) y Mercado Pago (COP, alternativa)
 
-Las dos pasarelas colombianas cobran en COP y ambas son **operativas**: el
-checkout crea una hosted session y el webhook activa la suscripción. Sin el
-webhook montado, el usuario paga y su plan no cambia — el peor fallo posible
-en el camino de cobro.
+El producto se cobra **en pesos colombianos (COP)** y **Wompi** es la pasarela
+activa: es la única que hoy está configurada en producción y la que acepta
+persona natural sin abrir SAS/LLC. El catálogo (`backend/app/services/plans.py`)
+está en COP y la cifra que ve el usuario es la que paga.
 
-| | Wompi | Mercado Pago |
+Wompi documenta que *"la única moneda disponible actualmente es COP"* (su
+"checkout en dólares" es solo una aproximación para mostrarle el equivalente al
+pagador: la transacción siempre se registra en pesos). Mercado Pago cobra en la
+moneda local del país de la cuenta, o sea también COP. **Las dos pasarelas son
+compatibles con el catálogo actual**; una pasarela cuya moneda no coincida con
+la del plan (`BillingProvider.charges_currency`) no puede cobrarlo, así que es
+imposible ver una cifra en una moneda y que cobren en otra.
+
+| | Wompi (activa) | Mercado Pago |
 |---|---|---|
 | Backend | `backend/app/services/wompi_client.py` | `backend/app/services/mercadopago_client.py` |
 | Provider | `backend/app/services/providers/wompi.py` | `backend/app/services/providers/mercadopago.py` |
 | Webhook | `POST /api/v1/webhooks/wompi` | `POST /api/v1/webhooks/mercadopago` |
 | Firma | `X-Event-Checksum` (SHA-256) | `x-signature: ts=…,v1=…` (HMAC-SHA256) |
-| Montos | centavos (`amount_in_cents`) | pesos (`unit_price`) |
-| Precios COP | `backend/app/services/providers/cop_prices.py` | el mismo archivo |
+| Montos | centavos de peso (`amount_in_cents`) | pesos (`unit_price`) |
+| Moneda | COP | COP |
 
-Los precios en COP viven en **una sola tabla** (`cop_prices.py`) porque
-Mercado Pago pide pesos y Wompi centavos; si cada provider llevara la suya,
-el mismo plan se cobraría a precios distintos según el botón que el usuario
-pulse.
+**Precios del catálogo (los que cobra Wompi):**
+
+| Plan | Precio COP | Equivalente USD (guardado, no vivo) |
+|---|---|---|
+| Free | $0 | $0 |
+| Job Seeker Monthly | $29.000 | $9 |
+| Recruiter Starter | $99.000 | $29 |
+| Recruiter Business | $199.000 | $99 |
+| Recruiter Agency | $499.000 | $299 |
+
+> **OJO con las unidades.** Wompi pide `amount_in_cents` → centavos de peso
+> (29.000 → 2.900.000). Mercado Pago pide `unit_price` → pesos, unidad mayor
+> (29.000). Una pasarela en USD pediría centavos de dólar (9 USD → 900).
+
+**Elige una sola como activa** con `BILLING_PROVIDER_ACTIVE=wompi` o
+`=mercadopago`.
+
+> **La pasarela activa es una preferencia, no una condena.** Si la que está
+> en `BILLING_PROVIDER_ACTIVE` no puede cobrar el catálogo —porque cobra en
+> otra moneda, porque no tiene credenciales cargadas o porque no cubre el
+> país del pagador—, el checkout prueba la siguiente que sí pueda, en este
+> orden: `wompi` → `mercadopago` → `stripe` → `lemon_squeezy`. Si ninguna
+> puede, responde `503 PAYMENT_PROVIDER_UNCONFIGURED` y deja un
+> `billing_checkout_sin_pasarela` en el log con el motivo de cada rechazo.
+>
+> Esto salva el caso real de producción: dejar `lemon_squeezy` como pasarela
+> activa después de que LS cerrara sus altas (nov 2026) deja las variables
+> sin llaves y el checkout **muerto** — ni un 400 ni un 503, un producto que
+> no cobra. Con la cadena, el cobro sigue por Wompi.
+>
+> Dos reglas de la cadena:
+>
+> - `mock` **nunca** es el plan B de un cobro: el checkout "funciona", el
+>   usuario ve una sesión de pago y nadie cobra nada. Por eso queda fuera de
+>   la lista de fallback, y el arranque del servicio avisa por log si
+>   `BILLING_PROVIDER_ACTIVE=mock` fuera de desarrollo.
+> - Un `provider` explícito en la petición (`POST /v1/billing/checkout` con
+>   `{"provider": "..."}`) es una **instrucción**: si esa pasarela no puede
+>   cobrar, el checkout responde `400` en vez de cobrar con otra en silencio.
+
 
 **Dónde se configura el webhook en cada panel**
 
@@ -336,10 +421,6 @@ pulse.
   pruebas** para pasar a las llaves `pub_test_`/`prv_test_` del sandbox.
 - Mercado Pago → **Tus integraciones → Notificaciones → Mercado Pago → URL de
   notificación** → `https://<backend>/api/v1/webhooks/mercadopago`
-
-**Elige una sola como activa** con `BILLING_PROVIDER_ACTIVE=wompi` o
-`=mercadopago`. Con las dos configuradas, el checkout usa la que esté activa
-y el frontend puede ofrecer la otra como alternativa si el país no aplica.
 
 > **Wompi: el checkout es el Web Checkout, no la API de transacciones.**
 > `POST /v1/transactions` **no** sirve para nuestro caso: Wompi responde `422`

@@ -5,16 +5,18 @@
 	 * Existe porque "/" es la herramienta y la herramienta necesita cuenta,
 	 * CV y una vacante pegada. Quien llega sin cuenta no entiende nada de eso
 	 * en los primeros dos segundos. Esta página cuenta el producto, enséña
-	 * los precios en pesos y cierra con una sola acción.
+	 * los precios y cierra con una sola acción.
 	 *
-	 * Los PRECIOS vienen de la API (`GET /v1/billing/plans`): la tabla de COP
-	 * vive en el backend (`cop_prices.py`) y la muestra la pasarela que cobra.
-	 * Duplicar el número acá sería una segunda fuente de verdad.
+	 * Los PRECIOS vienen de la API (`GET /v1/billing/plans`): el catálogo
+	 * vive en el backend (`app/services/plans.py`) y trae el precio en la
+	 * moneda en que se cobra. Duplicar el número acá sería una segunda
+	 * fuente de verdad.
 	 */
 	import { onMount } from 'svelte';
 	import { _, json, locale } from 'svelte-i18n';
 	import { apiClient } from '$api/client';
 	import type { Plan } from '$api/types';
+	import { formatPlanPrice, planPrice } from '$lib/billing/plan-price';
 	import Logo from '$components/Logo.svelte';
 	import Icon from '$components/Icon.svelte';
 	import StepArt from '$components/StepArt.svelte';
@@ -33,27 +35,17 @@
 
 	const SHOWN = ['free', 'job_seeker_monthly', 'recruiter_starter'] as const;
 
-	/** Un plan sin precio en COP no se muestra: la portada no puede prometer
-	 *  una cifra que el backend no respalda. Si el catálogo todavía no trae
-	 *  `price_cop` (backend viejo), la sección entera desaparece en vez de
-	 *  pintar un "COPNaN". */
-	type PlanWithCopPrice = Plan & { price_cop: number };
-
-	function hasCopPrice(plan: Plan | undefined): plan is PlanWithCopPrice {
-		return plan !== undefined && typeof plan.price_cop === 'number';
+	/** Un plan sin precio no se muestra: la portada no puede prometer una
+	 *  cifra que el backend no respalda. Si el catálogo no trae el precio de
+	 *  la moneda del plan (backend viejo o desalineado), la sección entera
+	 *  desaparece en vez de pintar un "NaN". */
+	function hasPrice(plan: Plan | undefined): plan is Plan {
+		return plan !== undefined && planPrice(plan) !== null;
 	}
 
 	$: visiblePlans = SHOWN.map((id) => plans.find((p) => p.plan_id === id)).filter(
-		hasCopPrice
+		hasPrice
 	);
-
-	function formatCop(value: number): string {
-		return new Intl.NumberFormat($locale === 'en' ? 'en-US' : 'es-CO', {
-			style: 'currency',
-			currency: 'COP',
-			maximumFractionDigits: 0
-		}).format(value);
-	}
 
 	function featuresFor(planId: string): string[] {
 		const key =
@@ -295,13 +287,14 @@
 		{#if visiblePlans.length > 0}
 			<div class="plans">
 				{#each visiblePlans as plan}
+					{@const price = planPrice(plan)}
 					<article class="plans__item" class:plans__item--highlight={plan.plan_id === 'job_seeker_monthly'}>
 						<p class="plans__name">{nameFor(plan.plan_id)}</p>
 						<p class="plans__amount">
-							{plan.price_cop === 0
-								? $_('marketing.pricing.free')
-								: formatCop(plan.price_cop)}
-							{#if plan.price_cop > 0}
+							{price && price.amount > 0
+								? formatPlanPrice(price.amount, price.currency, $locale)
+								: $_('marketing.pricing.free')}
+							{#if price && price.amount > 0}
 								<small>{$_('marketing.pricing.perMonth')}</small>
 							{/if}
 						</p>
@@ -314,7 +307,7 @@
 							{/each}
 						</ul>
 						<a class="btn btn--primary plans__cta" href="/signup">
-							{plan.price_cop === 0 ? $_('marketing.hero.ctaPrimary') : $_('marketing.pricing.cta')}
+							{price && price.amount > 0 ? $_('marketing.pricing.cta') : $_('marketing.hero.ctaPrimary')}
 						</a>
 					</article>
 				{/each}

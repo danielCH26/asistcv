@@ -1,14 +1,16 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import type { Plan } from '$api/types';
 
-// La portada pide el catálogo de planes para mostrar los precios en COP. Sin
-// catálogo la sección de planes se oculta (un cero sería un precio mentiroso).
+// La portada pide el catálogo de planes para mostrar los precios en dólares.
+// Sin catálogo la sección de planes se oculta (un cero sería un precio mentiroso).
 vi.mock('$api/client', () => ({
 	apiClient: {
 		plans: vi.fn().mockResolvedValue([])
 	}
 }));
 
+import { apiClient } from '$api/client';
 import Landing from '$lib/components/Landing.svelte';
 
 describe('portada — la marca y las personas', () => {
@@ -78,6 +80,61 @@ describe('portada — la marca y las personas', () => {
 		const planes = document.querySelector('#planes') as HTMLElement;
 		expect(planes.querySelector('.plans')).toBeFalsy();
 		expect(planes.textContent).toContain('No pudimos cargar los precios');
+	});
+
+	it('con catálogo, la cifra se muestra en la moneda en que se cobra', async () => {
+		// El catálogo trae el precio en COP (lo que cobra Wompi) y el de USD,
+		// y `currency` dice cuál manda. La portada muestra ese.
+		const plan: Plan = {
+			plan_id: 'job_seeker_monthly',
+			name: 'Job Seeker Monthly',
+			tier: 'job_seeker_monthly',
+			price_cop: 29_000,
+			price_cents: 900,
+			currency: 'cop',
+			interval: 'month',
+			features: [],
+			limits: {}
+		};
+		vi.mocked(apiClient.plans).mockResolvedValueOnce([plan]);
+
+		render(Landing);
+
+		const planes = await waitFor(() => {
+			const section = document.querySelector('#planes .plans');
+			expect(section).toBeTruthy();
+			return section as HTMLElement;
+		});
+
+		// 29.000 pesos, no 900 centavos ni "US$ 9".
+		expect(planes.textContent).toMatch(/29\.000/);
+		expect(planes.textContent).not.toMatch(/US\$/);
+	});
+
+	it('si el catálogo pasa a dólares, la portada muestra dólares', async () => {
+		const plan: Plan = {
+			plan_id: 'job_seeker_monthly',
+			name: 'Job Seeker Monthly',
+			tier: 'job_seeker_monthly',
+			price_cop: 29_000,
+			price_cents: 900,
+			currency: 'usd',
+			interval: 'month',
+			features: [],
+			limits: {}
+		};
+		vi.mocked(apiClient.plans).mockResolvedValueOnce([plan]);
+
+		render(Landing);
+
+		const planes = await waitFor(() => {
+			const section = document.querySelector('#planes .plans');
+			expect(section).toBeTruthy();
+			return section as HTMLElement;
+		});
+
+		expect(planes.textContent).toMatch(/US\$\s*9/);
+		expect(planes.textContent).not.toMatch(/29\.000/);
 	});
 
 	it('el hero muestra la problemática en rotación', () => {

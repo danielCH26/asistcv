@@ -145,11 +145,14 @@ class Settings(BaseSettings):
     )
 
     # Billing provider switch (feat/pasarela-pagos-56)
-    # Valid values: "mock" (default, dev/local), "stripe", "lemon_squeezy", "mercadopago", "wompi"
+    # Valid values: "mock" (dev/local), "stripe", "lemon_squeezy", "mercadopago", "wompi"
     # All providers can be configured simultaneously. The active provider is used as fallback
     # when the user doesn't specify one. The system tries providers in order until one works.
-    # Note: If Wompi or Mercado Pago are configured, they take priority over Lemon Squeezy
-    # for Colombian users (COP currency).
+    # Default: wompi — es la pasarela activa en producción y la que cobra en
+    # la moneda del catálogo (hoy COP). Lemon Squeezy cerró los registros de
+    # tiendas nuevas (Stripe la compró: deja de procesar pagos el 31 de marzo
+    # de 2027), así que queda como código legado hasta que haya una pasarela
+    # que cobre en dólares.
     billing_provider_active: str = Field(
         default="wompi",
         validation_alias="BILLING_PROVIDER_ACTIVE",

@@ -2,7 +2,8 @@
 Wompi API client — issue #56, new provider.
 
 Wraps https://checkout.wompi.co/v1 using httpx.
-Wompi is the payment gateway of Grupo Bancolombia for Colombia (COP).
+Wompi is the payment gateway of Grupo Bancolombia for Colombia.
+Solo cobra en COP (pesos colombianos).
 
 Error taxonomy mirrors ``lemon_squeezy_client.py``:
   - ``WompiError`` (base, carries status_code)
