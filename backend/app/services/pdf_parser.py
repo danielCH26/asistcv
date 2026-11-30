@@ -229,12 +229,50 @@ def _extract_location(text: str) -> str | None:
     return None
 
 
+def _extract_education_keywords(text: str) -> list[dict]:
+    """Fallback education extraction: keyword presence only.
+
+    Used when the CV has no education section to parse. The payload is
+    a placeholder (``{"level": ..., "description": ...}``) — the
+    section-aware parser in ``cv_extractor`` is what produces real
+    entries.
+    """
+    education = []
+    edu_keywords = ["universidad", "university", "licenciatura", "grado", "degree", "master", "máster", "phd", "doctorado"]
+    text_lower = text.lower()
+    for kw in edu_keywords:
+        if kw in text_lower:
+            education.append({"level": kw.title(), "description": f"Education with {kw}"})
+            break
+    return education
+
+
+def _extract_language_names(text: str) -> list[str]:
+    """Fallback language extraction: keyword presence only.
+
+    Used when the CV has no languages section to parse.
+    """
+    languages = []
+    lang_keywords = {"español": "Spanish", "english": "English", "francés": "French", "alemán": "German", "chino": "Chinese", "portugués": "Portuguese"}
+    text_lower = text.lower()
+    for kw, lang in lang_keywords.items():
+        if kw in text_lower:
+            languages.append(lang)
+    return languages
+
+
 def _build_structured_cv(text: str, locale: str) -> dict:
     """Build structured CV data from extracted text.
 
-    Lightweight regex/keyword extraction for MVP.
+    Delegates to ``cv_extractor``: the section-aware parser owns the
+    experience / education / skills / languages extraction, and the
+    keyword extractors in this module stay as the fallback for CVs
+    without recognizable section headings.
     """
     import re
+
+    from app.services import cv_extractor
+
     lines = text.split("\n")
 
     # Extract email
@@ -255,38 +293,14 @@ def _build_structured_cv(text: str, locale: str) -> dict:
             name = line
             break
 
-    # Extract skills
-    skills = _extract_skills(text)
-
-    # Extract experience years
-    experience = _extract_experience_years(text)
-
-    # Extract location
-    location = _extract_location(text)
-
-    # Simple education extraction - look for keywords
-    education = []
-    edu_keywords = ["universidad", "university", "licenciatura", "grado", "degree", "master", "máster", "phd", "doctorado"]
-    text_lower = text.lower()
-    for kw in edu_keywords:
-        if kw in text_lower:
-            education.append({"level": kw.title(), "description": f"Education with {kw}"})
-            break
-
-    # Languages - look for common language names
-    languages = []
-    lang_keywords = {"español": "Spanish", "english": "English", "francés": "French", "alemán": "German", "chino": "Chinese", "portugués": "Portuguese"}
-    for kw, lang in lang_keywords.items():
-        if kw in text_lower:
-            languages.append(lang)
-
-    return {
-        "full_name": name or "Unknown",
-        "email": email,
-        "phone": phone,
-        "location": location,
-        "experience": experience,
-        "education": education,
-        "skills": skills,
-        "languages": languages,
-    }
+    return cv_extractor.build_structured(
+        text,
+        full_name=name,
+        email=email,
+        phone=phone,
+        location=_extract_location(text),
+        legacy_skills=_extract_skills(text),
+        legacy_experience=_extract_experience_years(text),
+        legacy_education=_extract_education_keywords(text),
+        legacy_languages=_extract_language_names(text),
+    )

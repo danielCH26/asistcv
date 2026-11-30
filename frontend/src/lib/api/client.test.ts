@@ -139,3 +139,65 @@ describe('api client', () => {
 		expect(localStorage.getItem('asistcv.session')).toBeNull();
 	});
 });
+
+describe('api client — export de CV', () => {
+	function fileRes(content: string, contentType: string, disposition: string): Response {
+		return new Response(content, {
+			status: 200,
+			headers: {
+				'Content-Type': contentType,
+				'Content-Disposition': disposition
+			}
+		});
+	}
+
+	it('exportCv pide el endpoint con el formato y devuelve blob + nombre', async () => {
+		const fetchMock = vi.fn(async () =>
+			fileRes(
+				'%PDF-1.4',
+				'application/pdf',
+				'attachment; filename="cv-ana-torres.pdf"'
+			)
+		);
+		vi.stubGlobal('fetch', fetchMock);
+		await bootstrapSession();
+
+		const { apiClient } = await import('./client');
+		const result = await apiClient.exportCv(7, 'pdf');
+
+		const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toContain('/v1/cvs/7/export?format=pdf');
+		expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${OLD_ACCESS}`);
+		expect(result.filename).toBe('cv-ana-torres.pdf');
+		expect(result.blob).toBeInstanceOf(Blob);
+		expect(result.blob.size).toBe(8);
+	});
+
+	it('exportAdaptation usa la ruta de adaptaciones', async () => {
+		const fetchMock = vi.fn(async () =>
+			fileRes(
+				'PK',
+				'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+				'attachment; filename="cv-ana-torres-adaptado.docx"'
+			)
+		);
+		vi.stubGlobal('fetch', fetchMock);
+		await bootstrapSession();
+
+		const { apiClient } = await import('./client');
+		const result = await apiClient.exportAdaptation(3, 'docx');
+
+		const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toContain('/v1/adaptations/3/export?format=docx');
+		expect(result.filename).toBe('cv-ana-torres-adaptado.docx');
+	});
+
+	it('propaga el error del backend cuando el export falla', async () => {
+		const fetchMock = vi.fn(async () => jsonRes({ detail: 'ADAPTATION_NOT_READY' }, 409));
+		vi.stubGlobal('fetch', fetchMock);
+		await bootstrapSession();
+
+		const { apiClient } = await import('./client');
+		await expect(apiClient.exportAdaptation(3, 'pdf')).rejects.toThrow();
+	});
+});

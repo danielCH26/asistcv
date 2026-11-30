@@ -29,7 +29,9 @@
     "profileMissing": "You don't have a profile of your own yet.",
     "profileMissingCta": "Set up your profile",
     "cvRequired": "You need a CV uploaded to compare it against this job.",
-    "adaptCta": "Adapt your CV with this job"
+    "adaptCta": "Adapt your CV with this job",
+    "noProfileTitle": "Start with your CV",
+    "noProfileBody": "Upload your CV once and eptus builds the profile every job is compared against."
   },
   "form": {
     "placeholder": "Paste the full job description text here…",
@@ -37,7 +39,8 @@
     "submitting": "Analyzing…",
     "charsHint": "{count} characters",
     "validationShort": "The job description must have at least 50 characters to be submitted.",
-    "validationEmpty": "Paste the job description text before submitting."
+    "validationEmpty": "Paste the job description text before submitting.",
+    "jdLabel": "Job description"
   },
   "loading": {
     "title": "Analyzing…",
@@ -149,6 +152,7 @@
     "empty": "You have no CVs uploaded yet.",
     "edit": "Edit",
     "delete": "Delete",
+    "downloadLabel": "Download the selected CV",
     "listError": "Could not load the CV list.",
     "uploadError": "Could not upload the CV.",
     "fileTooLarge": "The PDF exceeds the 10 MB limit.",
@@ -163,9 +167,9 @@
       "skills": "Skills",
       "skillsHint": "Separated by commas.",
       "experience": "Experience",
-      "experienceHint": "One entry per line, format: Role | Company | Years",
+      "experienceHint": "One entry per block (separated by a blank line), format: Role | Company | Dates. Put the bullets under the role line.",
       "education": "Education",
-      "educationHint": "One entry per line, format: Degree | Institution | Year",
+      "educationHint": "One entry per line, format: Degree | Institution | Dates",
       "save": "Save CV",
       "saving": "Saving…"
     }
@@ -233,6 +237,8 @@
     "title": "Audit",
     "heading": "Anonymous CV audit",
     "intro": "Paste your CV and get an instant quality audit. No sign-up needed (up to 3 per day).",
+    "youGet": "A score, your strengths, what is missing and the reasoning behind each one. No account needed.",
+    "ctaHint": "Attach a PDF or paste your CV text to continue.",
     "cvLabel": "Your CV (text)",
     "cvPlaceholder": "Paste your CV text here…",
     "modePdf": "Upload PDF",
@@ -332,7 +338,8 @@
     "result": {
       "heading": "Adapted CV",
       "skillsHeading": "Highlighted skills",
-      "experienceHeading": "Rewritten experience"
+      "experienceHeading": "Rewritten experience",
+      "downloadLabel": "Download the adapted CV"
     },
     "upsell": {
       "text": "Need more? Pick a plan with unlimited adaptations.",
@@ -346,6 +353,16 @@
       "statusCompleted": "Completed",
       "statusFailed": "Failed"
     }
+  },
+  "download": {
+    "pdf": "Download PDF",
+    "docx": "Download Word",
+    "pending": "Preparing…",
+    "error": "Could not generate the file. Try again."
+  },
+  "theme": {
+    "toDark": "Switch to dark theme",
+    "toLight": "Switch to light theme"
   },
   "marketing": {
     "nav": {
@@ -364,6 +381,22 @@
       "trust1": "No credit card",
       "trust2": "3 free analyses a month",
       "trust3": "Cancel whenever you want"
+    },
+    "people": {
+      "heading": "Before the interview",
+      "subtitle": "The heavy lifting of a job search is not your fault. eptus takes it on first: the job, your CV and what is missing between the two.",
+      "cv": {
+        "title": "Understand the job",
+        "body": "Paste the job description and eptus breaks it down: what it actually asks for and what is posting filler."
+      },
+      "match": {
+        "title": "See the fit",
+        "body": "Your CV against the job, piece by piece. You see the score with the reasons in plain sight: what is extra and what is missing."
+      },
+      "offer": {
+        "title": "Walk in with the CV that is yours",
+        "body": "You tailor your CV to that job without inventing anything, and you go to the interview with the paper that really is yours."
+      }
     },
     "steps": {
       "heading": "How it works",

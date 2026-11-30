@@ -11,6 +11,7 @@
 		session
 	} from '$stores/session';
 	import CvStructuredForm from '$components/CvStructuredForm.svelte';
+	import DownloadButtons from '$components/DownloadButtons.svelte';
 
 	const ONBOARDING_STEP_KEY = 'asistcv.onboarding_step';
 
@@ -146,6 +147,14 @@
 			listError = err instanceof ApiError ? err.message : $_('cv.listError');
 		}
 	}
+
+	/** Descarga el CV seleccionado en el formato pedido (pdf / docx). */
+	function downloadSelectedCv(format: 'pdf' | 'docx') {
+		if (selectedCvId === null) {
+			return Promise.reject(new Error('CV_NOT_SELECTED'));
+		}
+		return apiClient.exportCv(selectedCvId, format);
+	}
 </script>
 
 <svelte:head>
@@ -159,7 +168,10 @@
 				<h1 class="page-header__title">{$_('profile.heading')}</h1>
 				{#if user}
 					<p class="page-header__intro">
-						{$_('profile.userInfo', { values: { name: user.full_name, email: user.email } })}
+						<!-- El nombre puede venir vacío (registro solo con email): con
+						     "{name} · {email}" la línea arrancaba con un separador
+						     colgando. Se compone la parte que exista. -->
+						{user.full_name ? `${user.full_name} · ` : ''}{user.email}
 						· {$_(user.role === 'recruiter' ? 'signup.roleRecruiter' : 'signup.roleSeeker')}
 					</p>
 				{/if}
@@ -176,10 +188,15 @@
 					<button type="button" on:click={() => gotoOnboardingStep(2)}>{$_('onboarding.next')}</button>
 				{:else if onboardingStep === 2}
 					<div class="onboarding__cv">
-						<label class="onboarding__upload">
-							{$_('cv.uploadPdf')}
-							<input type="file" accept="application/pdf" disabled={uploading} on:change={handleUpload} />
-						</label>
+						<input
+							id="onboarding-cv-file"
+							class="onboarding__file-input"
+							type="file"
+							accept="application/pdf"
+							disabled={uploading}
+							on:change={handleUpload}
+						/>
+						<label class="onboarding__upload" for="onboarding-cv-file">{$_('cv.uploadPdf')}</label>
 						{#if uploadError}<p class="profile__error">{uploadError}</p>{/if}
 						<details>
 							<summary>{$_('cv.useEditor')}</summary>
@@ -198,10 +215,15 @@
 			<h2>{$_('cv.heading')}</h2>
 			{#if listError}<p class="profile__error" role="alert">{listError}</p>{/if}
 
-			<label class="profile__upload">
-				{$_('cv.uploadPdf')}
-				<input type="file" accept="application/pdf" disabled={uploading} on:change={handleUpload} />
-			</label>
+			<input
+				id="profile-cv-file"
+				class="profile__file-input"
+				type="file"
+				accept="application/pdf"
+				disabled={uploading}
+				on:change={handleUpload}
+			/>
+			<label class="profile__upload" for="profile-cv-file">{$_('cv.uploadPdf')}</label>
 			{#if uploadError}<p class="profile__error">{uploadError}</p>{/if}
 
 			<details class="profile__editor-toggle">
@@ -211,7 +233,7 @@
 			</details>
 
 			{#if cvs.length === 0}
-				<p class="profile__empty">{$_('cv.empty')}</p>
+				<div class="empty-state profile__empty">{$_('cv.empty')}</div>
 			{:else}
 				<ul class="cv-list">
 					{#each cvs as cv (cv.id)}
@@ -234,6 +256,12 @@
 						</li>
 					{/each}
 				</ul>
+				{#if selectedCvId !== null}
+					<DownloadButtons
+						label={$_('cv.downloadLabel')}
+						load={downloadSelectedCv}
+					/>
+				{/if}
 			{/if}
 		</section>
 	</section>
@@ -271,13 +299,47 @@
 		gap: var(--space-3);
 	}
 
+	/* El input nativo se oculta pero sigue en el árbol de accesibilidad: con
+	   display:none el teclado no llega al control y nadie puede abrir el
+	   explorador de archivos. El label hace de botón y recibe el anillo de
+	   foco. */
+	.profile__file-input,
+	.onboarding__file-input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
 	.profile__upload,
 	.onboarding__upload {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		font-size: var(--text-sm);
+		align-self: flex-start;
+		padding: var(--space-2) var(--space-4);
+		border: var(--border-width) dashed var(--color-line-strong);
+		border-radius: var(--radius-card);
+		background: var(--clay-fill);
 		color: var(--color-ink);
+		font-weight: 600;
+		font-size: var(--text-sm);
+		cursor: pointer;
+		box-shadow: var(--clay-raised);
+		transition: box-shadow var(--duration-fast) var(--ease-standard);
+	}
+
+	.profile__upload:hover,
+	.onboarding__upload:hover {
+		box-shadow: var(--clay-lifted);
+	}
+
+	.profile__file-input:focus-visible + .profile__upload,
+	.onboarding__file-input:focus-visible + .onboarding__upload {
+		box-shadow: var(--clay-focus-ring), var(--clay-raised);
+		outline: none;
 	}
 
 	.profile__cvs {
@@ -296,7 +358,6 @@
 		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
 	}
-
 	.cv-list {
 		list-style: none;
 		margin: 0;

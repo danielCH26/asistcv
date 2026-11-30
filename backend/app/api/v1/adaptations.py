@@ -51,9 +51,9 @@ handlers stay aligned.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -62,6 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import (
     CurrentUser,
     get_current_user,
+    get_current_user_required,
     get_db,
     get_runner,
     require_adaptation_enabled,
@@ -74,6 +75,11 @@ from app.services.adaptation_cache import (
     get_cached,
 )
 from app.services.adaptation_runner import AdaptationRunner
+from app.services.cv_export import (
+    MEDIA_TYPES,
+    build_filename,
+    render,
+)
 from app.services.tier_limits import check_limit
 
 logger = get_logger("app.api.adaptations")
@@ -493,3 +499,74 @@ async def get_adaptation(
             detail="NOT_FOUND",
         )
     return _row_to_detail(row)
+
+
+@router.get("/{adaptation_id}/export")
+async def export_adaptation(
+    adaptation_id: int,
+    export_format: Literal["pdf", "docx"] = Query(
+        default="pdf",
+        alias="format",
+        description="pdf = PDF, docx = Word (.docx).",
+    ),
+    current_user: CurrentUser = Depends(get_current_user_required),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Download the adapted CV as a document (PDF or Word).
+
+    The adapted CV lives in the database as JSON — this endpoint is the
+    way out of the app: the user gets a file they can attach to an
+    application.
+
+    Only completed adaptations can be exported (409
+    ``ADAPTATION_NOT_READY`` while pending, or on a failed row there is
+    nothing to export). Cross-user rows are 404, never 403 — a 403 would
+    confirm that the id exists.
+    """
+    result = await db.execute(
+        select(CVAdaptation).where(
+            CVAdaptation.id == adaptation_id,
+            CVAdaptation.owner_user_id == current_user.id,
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="NOT_FOUND",
+        )
+
+    if row.status != "completed" or not row.adapted_cv_json:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="ADAPTATION_NOT_READY",
+        )
+
+    payload = row.adapted_cv_json
+    try:
+        content = render(payload, export_format)
+    except Exception as exc:
+        logger.exception(
+            "adaptation_export_failed",
+            adaptation_id=adaptation_id,
+            format=export_format,
+            error=str(exc)[:200],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="EXPORT_FAILED",
+        ) from exc
+
+    filename = build_filename(
+        str(payload.get("full_name") or ""),
+        export_format,
+        suffix="adaptado",
+    )
+    return Response(
+        content=content,
+        media_type=MEDIA_TYPES[export_format],
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(len(content)),
+        },
+    )

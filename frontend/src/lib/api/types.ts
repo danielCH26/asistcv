@@ -101,7 +101,10 @@ export interface CVStructuredData {
 	experience: Record<string, unknown>[];
 	education: Record<string, unknown>[];
 	skills: string[];
-	languages?: Record<string, unknown>[];
+	// The backend contract is a list of language NAMES (the extractor and
+	// `AdaptedCV.languages` both use `list[str]`). Legacy rows stored one
+	// dict per language, so both shapes are accepted.
+	languages?: (string | Record<string, unknown>)[];
 }
 
 export interface CVSummary {

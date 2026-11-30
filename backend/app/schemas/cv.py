@@ -15,7 +15,12 @@ class CVStructuredData(BaseModel):
     experience: list[dict] = Field(default_factory=list)
     education: list[dict] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
-    languages: list[dict] = Field(default_factory=list)
+    # The contract of the rest of the product (``AdaptedCV.languages``, the
+    # extractor and the exporter) is a list of language NAMES, so that is
+    # what the editor sends back. Legacy rows stored one dict per
+    # language (``{"name": "English", "level": "C1"}``); those are still
+    # accepted so an old CV can be re-saved from the editor.
+    languages: list[str | dict] = Field(default_factory=list)
 
 
 class CVCreateRequest(BaseModel):

@@ -220,6 +220,43 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 	return qs ? `?${qs}` : '';
 }
 
+/**
+ * Download a file from the API (export endpoints).
+ *
+ * `request()` is JSON/text oriented, so this has its own path: it keeps
+ * the response as a Blob, reads the file name from the
+ * `Content-Disposition` header and returns both. A 401 triggers the same
+ * silent refresh + single retry as `request()`.
+ */
+async function downloadFile(
+	path: string,
+	isRetry = false
+): Promise<{ blob: Blob; filename: string }> {
+	await refreshIfNeeded();
+
+	const s = get(session);
+	const headers: Record<string, string> = {};
+	if (s) headers.Authorization = `Bearer ${s.accessToken}`;
+
+	const response = await fetch(`${API_BASE}${path}`, { headers });
+
+	if (response.status === 401 && s && !isRetry) {
+		const refreshed = await refreshTokens();
+		if (refreshed) return downloadFile(path, true);
+	}
+
+	if (!response.ok) {
+		throw await toApiError(response);
+	}
+
+	const disposition = response.headers.get('content-disposition') ?? '';
+	const match = /filename="?([^";]+)"?/.exec(disposition);
+	return {
+		blob: await response.blob(),
+		filename: match ? match[1] : 'cv'
+	};
+}
+
 export const apiClient = {
 	// === Match / historial ===
 
@@ -277,6 +314,11 @@ export const apiClient = {
 		return request<void>(`/v1/cvs/${id}`, { method: 'DELETE' });
 	},
 
+	/** Descarga el CV como documento (PDF o Word). */
+	exportCv(id: number, format: 'pdf' | 'docx'): Promise<{ blob: Blob; filename: string }> {
+		return downloadFile(`/v1/cvs/${id}/export?format=${format}`);
+	},
+
 	// === Adaptaciones (Sprint 3, Slice A) ===
 
 	createAdaptation(req: AdaptationRequest): Promise<{ adaptation_id: number; status: string }> {
@@ -292,6 +334,14 @@ export const apiClient = {
 
 	listAdaptationsForCv(cvId: number): Promise<AdaptationSummary[]> {
 		return request<AdaptationSummary[]>(`/v1/adaptations/by-cv/${cvId}`);
+	},
+
+	/** Descarga el CV adaptado como documento (PDF o Word). */
+	exportAdaptation(
+		id: number,
+		format: 'pdf' | 'docx'
+	): Promise<{ blob: Blob; filename: string }> {
+		return downloadFile(`/v1/adaptations/${id}/export?format=${format}`);
 	},
 
 	// === Audit anónimo (público) ===

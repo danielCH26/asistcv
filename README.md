@@ -9,7 +9,7 @@
 
 ## Qué hace
 
-Pegás la descripción de un puesto, elegís tu CV, y el sistema devuelve un **score honesto de match** con razones, skills faltantes y la energía recomendada. Para los puestos que pasan el filtro, **reescribe los bullets de tu CV** contra esa descripción — sin inventar experiencia: un validador anti-alucinación rechaza cualquier skill o logro que no esté en tu CV original, y vos aprobás antes de enviar.
+Pegás la descripción de un puesto, elegís tu CV, y el sistema devuelve un **score honesto de match** con razones, skills faltantes y la energía recomendada. Para los puestos que pasan el filtro, **reescribe los bullets de tu CV** contra esa descripción — sin inventar experiencia: un validador anti-alucinación rechaza cualquier skill o logro que no esté en tu CV original, y vos aprobás antes de enviar. El CV (y el CV adaptado) se puede **descargar en PDF y en Word** para usarlo como documento.
 
 Diseñado para ayudar a aplicar mejor a los **5–10 puestos que valen la pena**, no a auto-aplicar a 100. El anti-patrón explícito del producto: no auto-applier, no inventa experiencia, no chatbot mágico.
 
@@ -53,6 +53,34 @@ make lint              # ruff + mypy + svelte-check
 ```
 
 Los tests corren en CI y bloquean el merge. Nota: si sincronizás el venv a mano, `uv sync --extra dev` — un `uv sync` plano borra pytest/ruff/mypy.
+
+## Formato del CV exportado
+
+El CV y el CV adaptado se descargan en **PDF y en Word** con el mismo layout
+(estilo Harvard): nombre en mayúsculas y centrado, línea de contacto
+centrada, encabezados de sección en negrita con regla, fechas alineadas a la
+derecha, empresa en negrita + puesto en cursiva, y bullets con sangría.
+
+El layout está pensado para **pasar los filtros de ATS**, no solo para verse
+bien:
+
+- **Sin tablas.** Los parsers de ATS reconstruyen las secciones desde la capa
+  de texto; una tabla rompe ese proceso. Las fechas se alinean a la derecha
+  con un flowable propio (PDF) y con un tab stop derecho (DOCX), nunca con
+  una tabla.
+- **Bullets dibujados, no caracteres.** El círculo de la viñeta es un vector,
+  así que el texto extraído queda limpio. Con un carácter `•` el texto
+  salía como `(cid:127)` y ese ruido terminaba en el CV que guarda el ATS.
+- **Orden de lectura correcto.** nombre → contacto → perfil → educación →
+  experiencia → habilidades → logros → programas → idiomas, con los
+  encabezados en mayúsculas.
+- **Unicode real.** Se embebe una TTF Unicode cuando hay una disponible en el
+  sistema, así que los acentos y los símbolos se extraen intactos.
+
+El extractor que arma el contenido es determinista y sin costo de LLM
+(`app/services/cv_extractor.py`): lee las secciones del CV en vez de adivinar
+con regex sueltas, y cae al extractor legacy si el CV no trae encabezados
+reconocibles.
 
 ## Stack
 

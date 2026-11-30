@@ -27,6 +27,11 @@ dependencies = [
     # the webhook handler relies on .to_dict() for dict access and JSON
     # serialization. Do not bump past 15.x without checking Event.to_dict().
     "stripe>=15,<16",
+    # Export de CV a documento (issue: descarga en PDF y Word).
+    # reportlab: PDF sin dependencias del sistema (wheels puros).
+    # python-docx: .docx real (OOXML) para que Word lo pueda editar.
+    "reportlab>=4.0.0",
+    "python-docx>=1.1.0",
 ]
 
 [project.optional-dependencies]
@@ -111,6 +116,14 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "jwt.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "reportlab.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "docx.*"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

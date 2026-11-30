@@ -160,11 +160,11 @@ class MockProvider:
         """
         Generate a deterministic, validator-friendly adapted CV for local dev.
 
-        Echoes the source CV verbatim and prepends a deterministic JD-keyword
-        hint to each experience description. This keeps the honesty
-        validator happy (every skill/company/description token comes from
-        the source) while exercising the same code path as the real
-        Groq-based flow.
+        Echoes the source CV verbatim. The honesty validator checks every
+        token of a rewritten bullet against the source description blob, so
+        the mock cannot add any marker of its own: it repeats the source
+        description exactly. This keeps the validator happy while
+        exercising the same code path as the real Groq-based flow.
 
         Args:
             cv_structured: Parsed CV in the same shape as ``UserCV.structured``.
@@ -187,15 +187,22 @@ class MockProvider:
             company = exp.get("company", "")
             dates = exp.get("dates", "")
             description = exp.get("description", "")
-            # Inject a deterministic "highlight" that reuses words already
-            # in the source — validator accepts (substring rule satisfied).
-            highlight = f" [adapt note: aligned to JD ({title})]"
+            # The honesty validator requires EVERY token of the adapted
+            # description to appear in the source description blob (see
+            # adaptation_validator.validate_adaptation). An earlier version
+            # of this mock prepended "[adapt note: aligned to JD (<title>)]"
+            # believing the title made it source-derived; it does not — the
+            # words "adapt", "note" and "aligned" are not in the source blob,
+            # so the validator rejected the mock output with INVALID_HONESTY
+            # and no adaptation could EVER complete with LLM_PROVIDER=mock.
+            # The mock therefore echoes the source description verbatim: the
+            # only text guaranteed to pass lexical provenance.
             experience_blocks.append(
                 AdaptedExperienceItem(
                     title=title,
                     company=company,
                     dates=dates,
-                    description=f"{description}{highlight}" if description else highlight.strip(),
+                    description=description,
                 )
             )
 

@@ -109,6 +109,34 @@ class TestCVStructured:
         )
         assert req.original_filename == "structured_cv.pdf"
 
+    def test_languages_accept_language_names(self):
+        """Regression: saving a PDF-uploaded CV from the editor 422'd.
+
+        The extractor produces ``languages`` as a list of names
+        (``list[str]``), the same contract ``AdaptedCV.languages`` uses.
+        The schema asked for ``list[dict]`` instead, so every save of an
+        uploaded CV was rejected with a validation error.
+        """
+        from app.schemas.cv import CVStructuredData
+
+        payload = CVStructuredData(
+            full_name="Ana Torres",
+            languages=["Espanol", "Ingles"],
+        )
+
+        assert payload.languages == ["Espanol", "Ingles"]
+
+    def test_languages_still_accept_the_legacy_dict_shape(self):
+        """CVs stored before the fix keep one dict per language."""
+        from app.schemas.cv import CVStructuredData
+
+        payload = CVStructuredData(
+            full_name="Ana Torres",
+            languages=[{"name": "Espanol", "level": "nativo"}],
+        )
+
+        assert payload.languages == [{"name": "Espanol", "level": "nativo"}]
+
 
 class TestCVList:
     """Tests for GET /v1/cvs."""

@@ -18,24 +18,65 @@
 	let phone = initial?.phone ?? '';
 	let location = initial?.location ?? '';
 	let skillsText = (initial?.skills ?? []).join(', ');
-	let experienceText = initial?.experience
-		.map((e) => [e.title, e.company, e.years].filter(Boolean).join(' | '))
-		.join('\n');
-	let educationText = initial?.education
-		.map((e) => [e.degree, e.institution, e.year].filter(Boolean).join(' | '))
+
+	/**
+	 * Experiencia: una entrada por bloque, separadas por una línea en
+	 * blanco. La primera línea es "Puesto | Empresa | Fechas"; las
+	 * líneas siguientes son los bullets de esa entrada.
+	 *
+	 * El bloque con líneas en blanco preserva los bullets: el editor
+	 * guarda lo que el usuario ve, y abrir + guardar un CV subido no
+	 * puede borrar la experiencia que el extractor encontró.
+	 */
+	let experienceText = (initial?.experience ?? [])
+		.map((entry) => {
+			const head = [entry.title, entry.company, entry.dates ?? entry.years]
+				.filter(Boolean)
+				.join(' | ');
+			const description =
+				typeof entry.description === 'string' ? entry.description.trim() : '';
+			return description ? `${head}\n${description}` : head;
+		})
+		.join('\n\n');
+
+	/** Educación: una entrada por línea — "Título | Institución | Fechas". */
+	let educationText = (initial?.education ?? [])
+		.map((entry) =>
+			[entry.title ?? entry.degree, entry.institution ?? entry.company, entry.dates ?? entry.year]
+				.filter(Boolean)
+				.join(' | ')
+		)
 		.join('\n');
 
-	function parseRows(text: string, keys: [string, string, string]): Record<string, unknown>[] {
+	function parseExperience(text: string): Record<string, unknown>[] {
+		return text
+			.split(/\n\s*\n/)
+			.map((block) => block.trim())
+			.filter((block) => block !== '')
+			.map((block) => {
+				const [head, ...rest] = block.split('\n');
+				const parts = head.split('|').map((part) => part.trim());
+				const entry: Record<string, unknown> = {};
+				if (parts[0]) entry.title = parts[0];
+				if (parts[1]) entry.company = parts[1];
+				if (parts[2]) entry.dates = parts[2];
+				const description = rest.join('\n').trim();
+				if (description) entry.description = description;
+				return entry;
+			});
+	}
+
+	function parseEducation(text: string): Record<string, unknown>[] {
 		return text
 			.split('\n')
 			.map((line) => line.trim())
 			.filter((line) => line !== '')
 			.map((line) => {
-				const parts = line.split('|').map((p) => p.trim());
+				const parts = line.split('|').map((part) => part.trim());
 				const entry: Record<string, unknown> = {};
-				keys.forEach((key, i) => {
-					if (parts[i]) entry[key] = parts[i];
-				});
+				if (parts[0]) entry.title = parts[0];
+				if (parts[1]) entry.institution = parts[1];
+				if (parts[2]) entry.dates = parts[2];
 				return entry;
 			});
 	}
@@ -46,8 +87,8 @@
 			email: email.trim() || null,
 			phone: phone.trim() || null,
 			location: location.trim() || null,
-			experience: parseRows(experienceText ?? '', ['title', 'company', 'years']),
-			education: parseRows(educationText ?? '', ['degree', 'institution', 'year']),
+			experience: parseExperience(experienceText ?? ''),
+			education: parseEducation(educationText ?? ''),
 			skills: skillsText
 				.split(',')
 				.map((s) => s.trim())

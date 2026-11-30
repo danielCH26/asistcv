@@ -4,8 +4,9 @@ CV management endpoints: upload, list, get, update, delete.
 All endpoints require JWT authentication and enforce owner-only access.
 """
 from datetime import UTC, datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,11 @@ from app.schemas.cv import (
     CVUploadResponse,
 )
 from app.services import pdf_parser
+from app.services.cv_export import (
+    MEDIA_TYPES,
+    build_filename,
+    render,
+)
 
 logger = get_logger(__name__)
 
@@ -188,6 +194,71 @@ async def get_cv(
         )
 
     return cv
+
+
+@router.get("/{cv_id}/export")
+async def export_cv(
+    cv_id: int,
+    export_format: Literal["pdf", "docx"] = Query(
+        default="pdf",
+        alias="format",
+        description="pdf = PDF, docx = Word (.docx).",
+    ),
+    current_user: CurrentUser = Depends(get_current_user_required),
+    db: AsyncSession = Depends(get_db),
+):
+    """Download the CV as a document (PDF or Word).
+
+    Renders the CV's structured data — the same content the app shows
+    and that the match / adaptation flows work with. Useful for the CVs
+    created with the structured editor (which have no uploaded PDF to
+    download) and for getting a clean, re-typeset version of an uploaded
+    one.
+
+    404 ``CV_NOT_FOUND`` when the CV doesn't exist or belongs to another
+    user (never 403 — that would confirm the id exists).
+    """
+    result = await db.execute(
+        select(UserCV).where(
+            UserCV.id == cv_id,
+            UserCV.owner_user_id == current_user.id
+        )
+    )
+    cv = result.scalar_one_or_none()
+
+    if not cv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="CV_NOT_FOUND"
+        )
+
+    try:
+        content = render(cv.structured, export_format)
+    except Exception as e:
+        logger.exception(
+            "cv_export_failed",
+            cv_id=cv.id,
+            format=export_format,
+            error=str(e)[:200],
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="EXPORT_FAILED"
+        ) from e
+
+    structured = cv.structured or {}
+    filename = build_filename(
+        str(structured.get("full_name") or ""),
+        export_format,
+    )
+    return Response(
+        content=content,
+        media_type=MEDIA_TYPES[export_format],
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Length": str(len(content)),
+        },
+    )
 
 
 async def recalc_embedding(cv: UserCV, db: AsyncSession) -> None:

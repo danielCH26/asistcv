@@ -7,6 +7,7 @@
 	import { adaptationStore } from '$stores/adaptation';
 	import { requireSession, session } from '$stores/session';
 	import AdaptationResult from '$components/AdaptationResult.svelte';
+	import DownloadButtons from '$components/DownloadButtons.svelte';
 
 	let ready = false;
 	let cvs: CVSummary[] = [];
@@ -161,9 +162,14 @@
 		{/if}
 
 		{#if $adaptationStore.status === 'completed' && $adaptationStore.adaptation?.adapted_cv}
+			{@const adaptationId = $adaptationStore.adaptation.id}
 			<div class="adapt__result">
 				<h2>{$_('adapt.result.heading')}</h2>
 				<AdaptationResult adapted={$adaptationStore.adaptation.adapted_cv} />
+				<DownloadButtons
+					label={$_('adapt.result.downloadLabel')}
+					load={(format) => apiClient.exportAdaptation(adaptationId, format)}
+				/>
 			</div>
 		{/if}
 
