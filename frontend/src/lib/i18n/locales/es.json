@@ -484,7 +484,9 @@
       "q3": "¿Puedo cancelar cuando quiera?",
       "a3": "Sí. Cancelas desde la página de tu plan y sigues con el plan gratuito: tu historial y tu CV quedan ahí.",
       "q4": "¿Necesito tarjeta para probar?",
-      "a4": "No. El plan gratuito no pide tarjeta y alcanza para 3 análisis al mes."
+      "a4": "No. El plan gratuito no pide tarjeta y alcanza para 3 análisis al mes.",
+      "q5": "¿En qué moneda se paga?",
+      "a5": "En pesos colombianos (COP), que es la moneda en que están los precios que ves arriba. El pago lo hace Wompi, con tarjeta o por PSE, sin intermediarios."
     },
     "final": {
       "title": "¿Empezamos?",

@@ -16,7 +16,7 @@
 	import { _, json, locale } from 'svelte-i18n';
 	import { apiClient } from '$api/client';
 	import type { Plan } from '$api/types';
-	import { formatPlanPrice, planPrice } from '$lib/billing/plan-price';
+	import { currencyLabel, formatPlanAmount, planPrice } from '$lib/billing/plan-price';
 	import Logo from '$components/Logo.svelte';
 	import Icon from '$components/Icon.svelte';
 	import StepArt from '$components/StepArt.svelte';
@@ -73,7 +73,7 @@
 		{ key: 'offers', title: 'title', body: 'body' }
 	] as const;
 
-	const faqs = ['q1', 'q2', 'q3', 'q4'] as const;
+	const faqs = ['q1', 'q2', 'q3', 'q4', 'q5'] as const;
 	const steps = ['one', 'two', 'three'] as const;
 
 	/**
@@ -292,10 +292,13 @@
 						<p class="plans__name">{nameFor(plan.plan_id)}</p>
 						<p class="plans__amount">
 							{price && price.amount > 0
-								? formatPlanPrice(price.amount, price.currency, $locale)
+								? formatPlanAmount(price.amount, price.currency, $locale)
 								: $_('marketing.pricing.free')}
 							{#if price && price.amount > 0}
-								<small>{$_('marketing.pricing.perMonth')}</small>
+								<small>
+									{currencyLabel(price.currency, $locale)}
+									{$_('marketing.pricing.perMonth')}
+								</small>
 							{/if}
 						</p>
 						{#if plan.plan_id === 'job_seeker_monthly'}

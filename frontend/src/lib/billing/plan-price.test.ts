@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan } from '$api/types';
-import { formatPlanPrice, planPrice } from './plan-price';
+import { currencyLabel, formatPlanAmount, formatPlanPrice, planPrice } from './plan-price';
 
 function plan(overrides: Partial<Plan>): Plan {
 	return {
@@ -43,5 +43,35 @@ describe('formatPlanPrice', () => {
 
 	it('los dólares salen como moneda extranjera', () => {
 		expect(formatPlanPrice(9, 'USD', 'es')).toMatch(/9/);
+	});
+
+	it('en español el peso lleva el código: "$" a secas no dice de qué moneda es', () => {
+		// El signo del peso colombiano es el mismo del dólar. Una cifra sin
+		// código ("$ 29.000") se puede leer como dólares, y el sitio hoy cobra
+		// en pesos pero mañana puede cobrar en dólares.
+		expect(formatPlanPrice(29_000, 'COP', 'es')).toMatch(/29\.000\s*COP/);
+	});
+
+	it('el dólar no repite el código: "US$" ya dice que es dólar', () => {
+		expect(formatPlanPrice(9, 'USD', 'es')).not.toMatch(/USD/);
+	});
+});
+
+describe('currencyLabel', () => {
+	it('en español pide el código solo para el peso', () => {
+		expect(currencyLabel('COP', 'es')).toBe('COP');
+		expect(currencyLabel('USD', 'es')).toBe('');
+	});
+
+	it('en inglés no pide código: la cifra ya lo lleva', () => {
+		expect(currencyLabel('COP', 'en')).toBe('');
+		expect(currencyLabel('USD', 'en')).toBe('');
+	});
+});
+
+describe('formatPlanAmount', () => {
+	it('es la cifra sin el código, para poder pintarlo aparte', () => {
+		expect(formatPlanAmount(29_000, 'COP', 'es')).not.toMatch(/COP/);
+		expect(formatPlanAmount(29_000, 'COP', 'es')).toMatch(/29\.000/);
 	});
 });

@@ -484,7 +484,9 @@
       "q3": "Can I cancel whenever I want?",
       "a3": "Yes. Cancel from your plan page and keep the free plan: your history and your CV stay.",
       "q4": "Do I need a card to try it?",
-      "a4": "No. The free plan asks for no card and covers 3 analyses a month."
+      "a4": "No. The free plan asks for no card and covers 3 analyses a month.",
+      "q5": "Which currency do I pay in?",
+      "a5": "Colombian pesos (COP) — the currency the prices above are in. Payment is made through Wompi, by card or PSE, with no middlemen."
     },
     "final": {
       "title": "Ready?",

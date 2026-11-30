@@ -39,15 +39,46 @@ export function planPrice(plan: Plan): PlanPrice | null {
  * El locale puede llegar nulo (el store de i18n lo expone así hasta que
  * resuelve): en ese caso se usa el formato colombiano, que es el del producto.
  */
-export function formatPlanPrice(amount: number, currency: string, locale?: string | null): string {
+export function formatPlanAmount(amount: number, currency: string, locale?: string | null): string {
 	const code = currency.toUpperCase();
 	const isCop = code === 'COP';
 	const en = locale === 'en';
 	return new Intl.NumberFormat(en ? 'en-US' : 'es-CO', {
 		style: 'currency',
 		currency: code,
-		currencyDisplay: en && isCop ? 'code' : 'symbol',
+		currencyDisplay: en ? 'code' : 'symbol',
 		minimumFractionDigits: isCop ? 0 : amount % 1 === 0 ? 0 : 2,
 		maximumFractionDigits: isCop ? 0 : 2
 	}).format(amount);
+}
+
+/**
+ * El código de la moneda que hay que poner al lado de la cifra, o cadena
+ * vacía cuando el símbolo ya la identifica.
+ *
+ * El peso colombiano sale como "$", el mismo signo de un dólar: sin el
+ * código, "29.000" no dice de qué moneda es, y un sitio que hoy cobra en
+ * pesos puede cobrar en dólares mañana. El dólar sí sale como "US$", que ya
+ * se identifica solo.
+ *
+ * En inglés la cifra ya va con el código ("COP 29,000"), así que aquí no se
+ * repite.
+ */
+export function currencyLabel(currency: string, locale?: string | null): string {
+	if (locale === 'en') return '';
+	return currency.toUpperCase() === 'COP' ? 'COP' : '';
+}
+
+/**
+ * La cifra completa, con la moneda salida: "$ 29.000 COP".
+ *
+ * Es la versión de una sola pieza, para los lugares donde la cifra y su
+ * moneda van juntas. Cuando la UI quiere pintar el código aparte (para que
+ * no compita con el tamaño de la cifra), usa `formatPlanAmount` +
+ * `currencyLabel`.
+ */
+export function formatPlanPrice(amount: number, currency: string, locale?: string | null): string {
+	const formatted = formatPlanAmount(amount, currency, locale);
+	const label = currencyLabel(currency, locale);
+	return label ? `${formatted} ${label}` : formatted;
 }

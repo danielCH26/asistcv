@@ -2,7 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { Plan } from '$api/types';
 
-// La portada pide el catálogo de planes para mostrar los precios en dólares.
+// La portada pide el catálogo de planes para mostrar los precios en la moneda
+// en que se cobra (hoy, pesos colombianos).
 // Sin catálogo la sección de planes se oculta (un cero sería un precio mentiroso).
 vi.mock('$api/client', () => ({
 	apiClient: {
@@ -109,6 +110,8 @@ describe('portada — la marca y las personas', () => {
 		// 29.000 pesos, no 900 centavos ni "US$ 9".
 		expect(planes.textContent).toMatch(/29\.000/);
 		expect(planes.textContent).not.toMatch(/US\$/);
+		// Y la moneda dice: el "$" a secas se puede leer como un dólar.
+		expect(planes.textContent).toMatch(/COP/);
 	});
 
 	it('si el catálogo pasa a dólares, la portada muestra dólares', async () => {
