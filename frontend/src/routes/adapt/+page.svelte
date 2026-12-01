@@ -8,6 +8,7 @@
 	import { requireSession, session } from '$stores/session';
 	import AdaptationResult from '$components/AdaptationResult.svelte';
 	import DownloadButtons from '$components/DownloadButtons.svelte';
+	import CvChat from '$components/CvChat.svelte';
 
 	let ready = false;
 	let cvs: CVSummary[] = [];
@@ -19,7 +20,21 @@
 	let loadingPrevious = false;
 	let previousError = '';
 
+	let chatOpen = false;
+	let chatDone = false;
+	let chatApplied: number | null = null;
+
 	$: activeCv = cvs.find((cv) => cv.id === selectedCvId) ?? null;
+	$: chatLocale = chatLocaleOf($session?.user.locale);
+
+	function chatLocaleOf(value: string | undefined): 'es' | 'en' {
+		return value === 'en' ? 'en' : 'es';
+	}
+
+	function handleChatDone(event: CustomEvent<{ applied: number }>): void {
+		chatDone = true;
+		chatApplied = event.detail.applied;
+	}
 
 	onMount(async () => {
 		if (!(await requireSession())) return;
@@ -131,6 +146,30 @@
 			placeholder={$_('adapt.form.jdPlaceholder')}
 			disabled={$adaptationStore.status === 'pending'}
 		/>
+
+		{#if selectedCvId !== null && !chatOpen}
+			<!-- El asistente es opcional: la adaptación funciona sin él. -->
+			<div class="adapt__chat-intro">
+				<button type="button" class="adapt__chat-cta" on:click={() => (chatOpen = true)}>
+					{$_('adapt.chat.cta')}
+				</button>
+				<p class="adapt__chat-hint">{$_('adapt.chat.hint')}</p>
+			</div>
+		{/if}
+
+		{#if selectedCvId !== null && chatOpen}
+			<CvChat
+				cvId={selectedCvId}
+				jdText={adaptJdText}
+				locale={chatLocale}
+				on:done={handleChatDone}
+				on:close={() => (chatOpen = false)}
+			/>
+		{/if}
+
+		{#if chatDone && chatApplied !== null && chatApplied > 0}
+			<p class="adapt__chat-updated" role="status">{$_('adapt.chat.updated')}</p>
+		{/if}
 
 		<button
 			type="button"
@@ -316,6 +355,51 @@
 	.adapt__cta:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	/* Asistente de completado: la invitación es un control secundario
+	   (dashed) porque la tarea principal sigue siendo adaptar. */
+	.adapt__chat-intro {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+	}
+
+	.adapt__chat-cta {
+		align-self: flex-start;
+		padding: var(--space-2) var(--space-4);
+		border: var(--border-width) dashed var(--color-line-strong);
+		border-radius: var(--radius-card);
+		background: var(--clay-fill);
+		color: var(--color-ink);
+		font-weight: 600;
+		cursor: pointer;
+		box-shadow: var(--clay-raised);
+		transition: box-shadow var(--duration-fast) var(--ease-standard);
+	}
+
+	.adapt__chat-cta:hover {
+		box-shadow: var(--clay-lifted);
+		border-color: var(--color-action);
+		color: var(--color-ink-strong);
+	}
+
+	.adapt__chat-cta:focus-visible {
+		box-shadow: var(--clay-focus-ring), var(--clay-raised);
+		outline: none;
+	}
+
+	.adapt__chat-hint {
+		margin: 0;
+		color: var(--color-ink-muted);
+		font-size: var(--text-sm);
+	}
+
+	.adapt__chat-updated {
+		margin: 0;
+		color: var(--score-high-ink);
+		font-size: var(--text-sm);
+		font-weight: 600;
 	}
 
 	.adapt__upsell {

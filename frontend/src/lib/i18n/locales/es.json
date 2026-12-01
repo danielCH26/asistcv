@@ -321,6 +321,22 @@
       "jdLabel": "Descripción de la vacante",
       "jdPlaceholder": "Pega aquí la descripción completa de la vacante…"
     },
+    "chat": {
+      "cta": "Completar mi CV con el asistente",
+      "hint": "Te hace unas preguntas para llenar lo que a tu CV le falta para esta vacante: contacto, perfil, logros medibles y habilidades del cargo. Solo agrega lo que tú confirmes.",
+      "title": "Asistente de hoja de vida",
+      "inputLabel": "Tu respuesta",
+      "placeholder": "Escribe tu respuesta…",
+      "send": "Enviar",
+      "skip": "Adaptar sin completar",
+      "starting": "Preparando preguntas…",
+      "error": "El asistente no pudo responder. Reintenta.",
+      "applyError": "No se pudo guardar en tu CV. Reintenta.",
+      "retry": "Reintentar",
+      "doneMany": "Listo: actualizamos tu CV con {count} datos nuevos.",
+      "doneNone": "Tu CV ya estaba completo. Puedes adaptar directo.",
+      "updated": "Tu CV quedó actualizado con lo que confirmaste en el chat."
+    },
     "status": {
       "pending": "Adaptando tu CV…",
       "running": "Adaptando tu CV…",

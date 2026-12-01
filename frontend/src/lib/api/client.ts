@@ -7,6 +7,10 @@ import {
 	type AnalysisDetail,
 	type AnalysisSummary,
 	type AuditAnonymousResult,
+	type ChatMessage,
+	type CvChatApplyResponse,
+	type CvChatNextResponse,
+	type CvChatPatch,
 	type CVDetail,
 	type CVSummary,
 	type CVUploadResult,
@@ -312,6 +316,27 @@ export const apiClient = {
 
 	deleteCv(id: number): Promise<void> {
 		return request<void>(`/v1/cvs/${id}`, { method: 'DELETE' });
+	},
+
+	// === CV-completion chat (pre-adaptation interview) ===
+
+	/** Un turno del asistente: reconoce la respuesta y pregunta lo que sigue. */
+	cvChatNext(
+		cvId: number,
+		payload: { jd_text: string; transcript: ChatMessage[]; locale: 'es' | 'en' }
+	): Promise<CvChatNextResponse> {
+		return request<CvChatNextResponse>(`/v1/cvs/${cvId}/chat/next`, {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		});
+	},
+
+	/** Aplica el parche acumulado del chat al structured del CV. */
+	cvChatApply(cvId: number, payload: { patch: CvChatPatch }): Promise<CvChatApplyResponse> {
+		return request<CvChatApplyResponse>(`/v1/cvs/${cvId}/chat/apply`, {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		});
 	},
 
 	/** Descarga el CV como documento (PDF o Word). */

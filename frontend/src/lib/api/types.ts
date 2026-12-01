@@ -115,6 +115,36 @@ export interface CVSummary {
 	last_edited_at: string;
 }
 
+// === CV-completion chat (pre-adaptation interview) ===
+
+export interface ChatMessage {
+	role: 'agent' | 'user';
+	text: string;
+}
+
+export interface CvChatPatch {
+	email?: string | null;
+	phone?: string | null;
+	location?: string | null;
+	summary?: string | null;
+	skills_add?: string[];
+	experience_notes?: { entry: string; bullet: string }[];
+}
+
+export interface CvChatNextResponse {
+	reply: string;
+	question: string;
+	done: boolean;
+	/** Datos extraídos de la ÚLTIMA respuesta del usuario (parche acumulable). */
+	extracted: CvChatPatch;
+}
+
+export interface CvChatApplyResponse {
+	structured: CVStructuredData;
+	applied: number;
+	skipped: number;
+}
+
 export interface CVDetail extends CVSummary {
 	structured: Record<string, unknown>;
 	raw_text: string | null;

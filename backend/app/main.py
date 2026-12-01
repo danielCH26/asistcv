@@ -25,6 +25,7 @@ from app.api.v1 import (
     analyses,
     audit,
     auth,
+    cv_chat,
     cvs,
     health,
     job_offers,
@@ -206,6 +207,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(
         cvs.router,
+        prefix=settings.api_prefix,
+        dependencies=[Depends(optional_auth)],
+    )
+    # CV-completion chat: same auth contract as /cvs (JWT required at the
+    # endpoint; optional_auth lets the docs render in open mode).
+    app.include_router(
+        cv_chat.router,
         prefix=settings.api_prefix,
         dependencies=[Depends(optional_auth)],
     )
