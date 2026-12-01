@@ -216,3 +216,44 @@ jobs:
             exit 1
           fi
         working-directory: frontend
+
+  # Despliegue del backend en Render.
+  #
+  # Render tiene "Auto-Deploy: On Commit", pero la app de Render NO esta
+  # instalada en este repositorio (GitHub -> Settings -> Apps solo muestra
+  # Cloudflare, SonarQube y Vercel). Sin esa app Render no recibe los eventos
+  # `push`, asi que un commit a main no dispara ningun deploy: hay que
+  # hacerlo a mano desde el dashboard. En el historial de Render todos los
+  # deploys aparecen como "Manually triggered by you via Dashboard".
+  #
+  # El arreglo: el deploy hook de Render (Settings -> Deploy -> Deploy Hook)
+  # guardado como secret RENDER_DEPLOY_HOOK, y este job lo llama cuando la CI
+  # esta verde. El frontend no necesita nada de esto: Cloudflare Pages si
+  # tiene su app instalada y despliega solo con cada push.
+  #
+  # Solo en push a main y solo si TODOS los jobs pasaron: el deploy nunca
+  # adelanta a un commit con los tests en rojo.
+  deploy-render:
+    name: Deploy (Render backend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - lint
+      - typecheck
+      - test-backend
+      - test-mcp
+      - docker-build
+      - frontend-i18n-parity
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::error::falta el secret RENDER_DEPLOY_HOOK en el repositorio"
+            exit 1
+          fi
+          curl --fail --silent --show-error --location \
+            --request POST "$RENDER_DEPLOY_HOOK"
+          echo "deploy solicitado a Render"

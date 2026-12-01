@@ -42,6 +42,10 @@ How to deploy the AsistCV backend (FastAPI + Docker) to Render's free tier.
 > code. That is exactly what happened on 2026-12-01: the billing fix was in
 > `main` and the plans still showed the old catalogue until a manual deploy.
 >
+> Vaciar el Root Directory no basta por sí solo: la app de Render tampoco está
+> instalada en el repo, así que el deploy llega por el deploy hook de CI
+> (ver §5).
+>
 > With it empty, Render builds from the repo root, so **Dockerfile Path** and
 > **Docker Build Context** have to carry the `backend/` prefix themselves.
 > The context must stay `backend` (not the repo root) because
@@ -601,22 +605,39 @@ curl -X POST https://<your-url>.onrender.com/v1/match \
 
 ## 5. Automatic deploys
 
-By default, Render **auto-deploys on every push to `main`**. Combined with the
-GitHub Actions CI (which must pass first if you enable branch protection), the
-flow is:
+El backend se despliega desde CI, no directamente del push:
 
 ```
-push to main → CI green → Render auto-deploy → new version live
+push a main → CI en verde → job "Deploy (Render backend)" → deploy hook de Render → versión live
 ```
 
-This holds for pushes that only touch files outside `backend/` (frontend,
-docs) **because the Root Directory is empty** — see the note in §1. If a push
-lands and the service's deploy list stays quiet, check that Root Directory
-was not set back to `backend`.
+**Por qué no es el auto-deploy nativo de Render.** El servicio tiene
+"Auto-Deploy: On Commit", pero la **app de Render no está instalada en este
+repositorio**: en GitHub → Settings → Apps solo aparecen Cloudflare,
+SonarQubeCloud y Vercel. Sin esa app, Render no recibe los eventos `push` y
+un commit a `main` no dispara ningún deploy — hay que hacerlo a mano desde el
+dashboard. En el historial de Render, todos los deploys hasta ahora aparecen
+como "Manually triggered by you via Dashboard".
 
-To make CI gate the deploy: Render → Settings → **Build & Deploy** →
-**Deploy Hook** or enable "Wait for CI" via GitHub Checks (Render → Settings →
-"Prevent deploy if build fails" / GitHub integration settings).
+El arreglo es el **deploy hook**: Render → Settings → Deploy → **Deploy
+Hook** es una URL privada que dispara un deploy al recibir un POST. Va
+guardada como secret `RENDER_DEPLOY_HOOK` del repositorio, y el job
+`deploy-render` de `.github/workflows/ci.yml` la llama después de que pasan
+todos los checks. Solo corre en push a `main` y solo si la CI entera está
+verde: el deploy nunca adelanta a un commit con los tests en rojo.
+
+El frontend no necesita nada de esto: Cloudflare Pages sí tiene su app
+instalada y despliega solo con cada push.
+
+Para rotar el hook: Render → Settings → Deploy → **Regenerate hook**, y
+volver a guardarlo:
+
+```bash
+gh secret set RENDER_DEPLOY_HOOK -R danielCH26/asistcv
+```
+
+Si algún día se instala la app de Render en el repo, el hook y el job
+`deploy-render` sobran: hay que quitar el job para no desplegar dos veces.
 
 ## Deploy — Cloudflare Pages (frontend)
 
@@ -717,14 +738,15 @@ from the service dashboard.
   están alineados, el backend es de un commit anterior: Render → el servicio
   → **Manual Deploy → Deploy latest commit**. Despliega backend y frontend
   **juntos**, que es lo que rompe la página cuando van por separado.
-- **Un push a `main` no dispara ningún deploy**: casi siempre es que el
-  **Root Directory** del servicio volvió a ser `backend`, y Render ignora los
-  commits que no tocan ese directorio (los de `frontend/` o `docs/`). Se
-  comprueba en Settings → Build → **Root Directory**: debe estar **vacío**,
-  con **Dockerfile Path** = `backend/Dockerfile` y **Docker Build Context** =
-  `backend`. En la pestaña **Deploys**, cada deploy dice su **TRIGGER**
-  ("Commit pushed", "Base directory updated", …): si no aparece ninguno nuevo,
-  el push no llegó a disparar nada.
+- **Un push a `main` no dispara ningún deploy**: en este repo el deploy no lo
+  dispara Render sino la CI (job **Deploy (Render backend)** → deploy hook,
+  ver §5). Si no aparece un deploy nuevo, mira primero la pestaña **Deploys**
+  de Render: cada deploy dice su **TRIGGER** ("Commit pushed", "Base directory
+  updated", …). Si el TRIGGER no es "Commit pushed", el job de CI no llegó a
+  llamar al hook — revisa ese job en GitHub Actions. Y comprueba que
+  **Root Directory** sigue **vacío**, con **Dockerfile Path** =
+  `backend/Dockerfile` y **Docker Build Context** = `backend`: con `backend`
+  ahí, Render ignora los commits que solo tocan `frontend/` o `docs/`.
 - **Service "Deploy failed"**: check the **Logs** tab; most common cause is a
   missing env var (RuntimeError at startup) or the Dockerfile build error.
 - **`JWT_SECRET must be set to a secret value...` at startup**: Render is not
