@@ -227,4 +227,21 @@ describe('adapt page — estados del store', () => {
 
 		expect(mockedReset).toHaveBeenCalledTimes(1);
 	});
+
+	it('muestra qué se rechazó cuando el control de honestidad falla', async () => {
+		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
+		mockedListAdapters.mockResolvedValue([]);
+		setAdaptationState({
+			status: 'failed',
+			errorCode: 'INVALID_HONESTY',
+			errorMessage: "experience[0].description leaks token 'kubernetes'"
+		});
+
+		render(AdaptPage);
+
+		expect(await screen.findByText(/no pasó el control de honestidad/i)).toBeTruthy();
+		// El motivo real (las violaciones del validador) queda a la vista:
+		// sin él el usuario no sabe qué corregir.
+		expect(screen.getByText(/leaks token 'kubernetes'/)).toBeTruthy();
+	});
 });

@@ -120,6 +120,16 @@ SECTION_ALIASES: dict[str, frozenset[str]] = {
             "idiomasyotros",
         }
     ),
+    # Projects are work samples: they are parsed like experience entries and
+    # appended to it, because the adaptation contract (``AdaptedCV``) only
+    # knows about ``experience``.
+    "projects": frozenset(
+        {
+            "projects",
+            "proyectos",
+            "portafolio",
+        }
+    ),
 }
 
 
@@ -138,17 +148,91 @@ def _normalize_heading(line: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", ascii_form)
 
 
+def _spaced_heading(line: str) -> str:
+    """Same normalization as ``_normalize_heading`` but keeping word gaps.
+
+    The compact form destroys the word boundaries, and the boundaries are
+    what tells "EXPERIENCIA EN AUTOMATIZACION" (a heading) from
+    "Experiencia del cliente final" (a sentence that happens to start
+    with the same word).
+    """
+    ascii_form = _strip_accents(line).lower()
+    return re.sub(r"[^a-z0-9]+", " ", ascii_form).strip()
+
+
 def _strip_leading_numbering(line: str) -> str:
     """Drop the numbering a CV puts in front of a heading ("02.", "3)")."""
     return re.sub(r"^\s*[\d]{1,2}\s*[\.\)\-:–—]?\s*", "", line).strip()
 
 
+# Words that may follow a section name and still keep the line a heading:
+# "Experiencia Laboral", "Habilidades Tecnicas".
+_HEADING_QUALIFIERS = frozenset(
+    {
+        "en",
+        "de",
+        "del",
+        "la",
+        "las",
+        "los",
+        "y",
+        "e",
+        "o",
+        "laboral",
+        "laborales",
+        "profesional",
+        "profesionales",
+        "tecnica",
+        "tecnicas",
+        "tecnico",
+        "tecnicos",
+        "general",
+        "generales",
+        "aplicada",
+        "aplicadas",
+        "operativa",
+        "operativas",
+        "relevante",
+        "relevantes",
+        "principal",
+        "principales",
+        "actual",
+        "anterior",
+        "computacional",
+        "informacion",
+        "informativa",
+    }
+)
+
+# Longest tail accepted after a section alias ("EXPERIENCIA EN
+# AUTOMATIZACION" -> "en automatizacion").
+_MAX_HEADING_TAIL = 40
+
+
+def _looks_like_heading_style(line: str) -> bool:
+    """Whether a line is written in the ALL-CAPS style CVs use for headings.
+
+    The prefix rule ("EXPERIENCIA EN AUTOMATIZACION" is the experience
+    section) is only safe when the line could not be an ordinary
+    sentence: a sentence that starts with the alias word is normal
+    Spanish ("Experiencia del usuario"), an ALL-CAPS line is not.
+    """
+    letters = [char for char in line if char.isalpha()]
+    if not letters:
+        return False
+    uppercase = sum(1 for char in letters if char.isupper())
+    return uppercase / len(letters) >= 0.7
+
+
 def _match_heading(line: str) -> str | None:
     """Return the canonical section key if the line is a section heading.
 
-    A heading is a short line whose normalized text matches an alias.
-    "EXPERIENCIA:" and "Experiencia (2020 - 2025)" also match: the
-    alias may be followed by a colon or by a parenthesized year range.
+    A heading is a short line whose normalized text matches an alias. The
+    alias may be followed by a colon, by a parenthesized year range, or by
+    a qualifier ("EXPERIENCIA EN AUTOMATIZACION", "HABILIDADES
+    TECNICAS") -- the CV that came out of the QA run wrote exactly that,
+    and the extractor used to miss those sections and hand the adaptation
+    a CV with no experience at all.
     """
     candidate = _strip_leading_numbering(line)
     if not candidate or len(candidate) > 60:
@@ -167,6 +251,25 @@ def _match_heading(line: str) -> str | None:
                 tail = normalized[len(alias) :]
                 if len(tail) <= 12 and tail.isdigit():
                     return key
+    # "EXPERIENCIA EN AUTOMATIZACION" / "HABILIDADES TECNICAS": the
+    # alias followed by a qualifier, at a word boundary.
+    spaced = _spaced_heading(candidate)
+    if not spaced:
+        return None
+    for key, aliases in SECTION_ALIASES.items():
+        for alias in aliases:
+            if " " in alias:
+                continue
+            if not spaced.startswith(f"{alias} "):
+                continue
+            tail = spaced[len(alias) + 1 :]
+            if not tail or len(tail) > _MAX_HEADING_TAIL:
+                continue
+            words = tail.split()
+            if _looks_like_heading_style(candidate) or all(
+                word in _HEADING_QUALIFIERS for word in words
+            ):
+                return key
     return None
 
 
@@ -274,8 +377,11 @@ _JOB_KEYWORDS = (
     "scientist",
 )
 
-# Separators between the title and the company, most common first.
-_TITLE_COMPANY_SEPARATORS = (",", " - ", " — ", " – ", " | ", " @ ", " at ", " en ")
+# Separators between the title and the company. The strong ones (",",
+# "|", "@") are tried first: a line can carry both ("SGAB - Sistema de
+# Gestion | Full Stack Development") and splitting on the weak dash
+# there would leave the company holding the rest of the title.
+_TITLE_COMPANY_SEPARATORS = (",", " | ", " @ ", " - ", " — ", " – ", " at ", " en ")
 
 
 def _strip_bullet(line: str) -> str:
@@ -298,6 +404,30 @@ def _remove_dates(line: str, dates: str) -> str:
     without = re.sub(r"[\(\[\{]\s*[\)\]\}]", " ", without)
     without = re.sub(r"[\(\[\{]\s*", " ", without)
     return re.sub(r"\s{2,}", " ", without).strip(" \t-|,·•")
+
+
+def _is_dates_only(line: str) -> bool:
+    """Whether a line holds nothing but a date span.
+
+    Many CVs write the entry header on two lines::
+
+        Analista de Datos & Automatización | Gobernación del Archipiélago
+        Enero 2026 - Presente
+
+    The extractor used to read the second line as a new entry (with the
+    date as its title) and lost the real title, which then made the
+    honesty validator reject every adaptation of that CV.
+    """
+    dates = _extract_dates(line)
+    if not dates:
+        return False
+    remainder = line.replace(dates, " ").strip(" \t-|,·•")
+    if not remainder:
+        return True
+    # "2023 - 2026 (7° Semestre)" — the qualifier belongs to the dates.
+    if remainder.startswith("(") and remainder.endswith(")"):
+        return True
+    return False
 
 
 def _split_title_company(remainder: str) -> tuple[str, str]:
@@ -328,6 +458,23 @@ def _split_title_company(remainder: str) -> tuple[str, str]:
             return left, right
         return left, right
     return remainder, ""
+
+
+def _looks_like_entry_header(line: str) -> bool:
+    """Whether a line opens a new entry instead of continuing one.
+
+    "Puesto | Empresa" and "Puesto @ Empresa" are header shapes a CV
+    writes when the dates go on the next line. A plain comma is not
+    enough on its own (a bullet may contain one), so it only counts when
+    the left side reads like a job title.
+    """
+    if " | " in line or " @ " in line:
+        return True
+    if ", " in line:
+        left = line.split(",", 1)[0].lower()
+        if any(word in left for word in _JOB_KEYWORDS):
+            return True
+    return False
 
 
 def _looks_like_bullet(line: str) -> bool:
@@ -366,7 +513,11 @@ def parse_entries(lines: list[str]) -> list[dict[str, Any]]:
     The state machine is deliberately simple:
 
     * a line with a bullet marker is body text of the current entry;
+    * a line that holds nothing but a date span completes the entry whose
+      title is on the previous line;
     * a line with a date span is the header of a NEW entry;
+    * a line shaped like a header ("Puesto | Empresa") opens the next
+      entry, even before its dates arrive;
     * any other line belongs to the entry being read — as its title, as
       its company, or as body text, depending on what is already known.
 
@@ -380,7 +531,7 @@ def parse_entries(lines: list[str]) -> list[dict[str, Any]]:
     """
     entries: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
-    pending_title: str | None = None
+    pending: str | None = None
 
     def start_entry(title: str, company: str, dates: str) -> dict[str, Any]:
         entry: dict[str, Any] = {
@@ -396,6 +547,13 @@ def parse_entries(lines: list[str]) -> list[dict[str, Any]]:
         lowered = text.lower()
         return any(word in lowered for word in _JOB_KEYWORDS)
 
+    def split_header(header: str) -> tuple[str, str]:
+        """Split a pending header line into its title and its company."""
+        title, company = _split_title_company(header)
+        if not title and company:
+            title, company = company, ""
+        return title, company
+
     for raw_line in lines:
         line = raw_line.strip()
         if not line:
@@ -406,27 +564,62 @@ def parse_entries(lines: list[str]) -> list[dict[str, Any]]:
             text = _strip_bullet(line)
             if text:
                 if current is None:
-                    current = start_entry(pending_title or "", "", "")
-                    pending_title = None
+                    title, company = split_header(pending or "")
+                    current = start_entry(title, company, "")
+                    pending = None
                 current["description"].append(text)
             continue
 
-        # 2. Header of a new entry.
+        # 2. A line that holds nothing but the dates of the entry whose
+        #    title is on the previous line.
+        if _is_dates_only(line):
+            dates = _extract_dates(line)
+            if current is None:
+                title, company = split_header(pending or "")
+                current = start_entry(title, company, dates)
+                pending = None
+            elif not current["dates"]:
+                current["dates"] = dates
+            else:
+                current = start_entry("", "", dates)
+            continue
+
+        # 3. Header of a new entry (dates on the same line).
         if _is_entry_header(line):
             dates = _extract_dates(line)
             remainder = _remove_dates(line, dates)
             title, company = _split_title_company(remainder)
-            if not title and pending_title:
-                title, pending_title = pending_title, None
-            elif title and pending_title:
+            if not title and pending:
+                title = pending
+                pending = None
+            elif title and pending:
                 # "Nubank | 2021 - 2023" after a standalone title line.
                 if not looks_like_job_title(title):
                     company = title
-                    title, pending_title = pending_title, None
+                    title, pending = pending, None
             current = start_entry(title, company, dates)
             continue
 
-        # 3. A plain line inside the entry being read.
+        # 4. A line shaped like a header opens the NEXT entry: "Puesto |
+        #    Empresa" with the dates on the following line.
+        if _looks_like_entry_header(line):
+            if current is not None and current["title"] and current["company"]:
+                pending = line
+                current = None
+            elif current is None:
+                pending = line
+            else:
+                # The current entry is still incomplete: the line is one
+                # of its fields.
+                if not current["title"]:
+                    current["title"] = line
+                elif not current["company"]:
+                    current["company"] = line
+                else:
+                    current["description"].append(line)
+            continue
+
+        # 5. A plain line inside the entry being read.
         if current is not None:
             if not current["title"] and not current["company"]:
                 current["title"] = line
@@ -443,13 +636,13 @@ def parse_entries(lines: list[str]) -> list[dict[str, Any]]:
             current["description"].append(line)
             continue
 
-        # 4. No entry yet: this line may be the title of the next one.
-        if pending_title and not looks_like_job_title(pending_title) and looks_like_job_title(line):
+        # 6. No entry yet: this line may be the title of the next one.
+        if pending and not looks_like_job_title(pending) and looks_like_job_title(line):
             # Two plain lines before any dates: title, then company.
-            current = start_entry(pending_title, line, "")
-            pending_title = None
+            current = start_entry(pending, line, "")
+            pending = None
             continue
-        pending_title = line
+        pending = line
 
     return entries
 
@@ -460,20 +653,34 @@ def parse_entries(lines: list[str]) -> list[dict[str, Any]]:
 
 _SKILL_SPLIT_RE = re.compile(r"\s*[,;|·•]\s*|\s{2,}")
 
+# "Automatización & ETL: Python Scripts, Pipelines ETL" — the part before
+# the colon is the CATEGORY, the part after it is the list of skills.
+_SKILL_CATEGORY_RE = re.compile(r"^[^:]{3,40}:\s*(.+)$")
+
 
 def parse_skills(lines: list[str]) -> list[str]:
     """Parse a skills section into an ordered list of skill names.
 
     The user's own wording is preserved ("FastAPI", "CI/CD"); the
     keyword extractor is only a fallback for CVs without the section.
+
+    A CV that groups its skills under a category ("IA & Machine Learning:
+    GPT-4/OpenAI API, LLMs, PyTorch") yields the technologies, not the
+    category: the category is a label, and handing it to the model as a
+    skill makes the adaptation look like it invented one.
     """
     skills: list[str] = []
     seen: set[str] = set()
     for line in lines:
         for raw in _SKILL_SPLIT_RE.split(line):
-            skill = _strip_bullet(raw).strip(" .•-–—|·\t")
+            skill = _strip_bullet(raw).strip(" .•-–—|·\t()[]")
             if not skill or len(skill) > 40:
                 continue
+            category = _SKILL_CATEGORY_RE.match(skill)
+            if category:
+                skill = category.group(1).strip(" .•-–—|·\t()[]")
+                if not skill or len(skill) > 40:
+                    continue
             key = skill.lower()
             if key in seen:
                 continue
@@ -548,6 +755,11 @@ def build_structured(
     experience: list[dict[str, Any]] = []
     if "experience" in sections:
         experience = parse_entries(sections["experience"])
+    # Projects are work samples: they are experience for every purpose of
+    # the adaptation contract, so they join the same list. A CV whose
+    # projects live under their own heading used to lose them entirely.
+    if "projects" in sections:
+        experience.extend(parse_entries(sections["projects"]))
     if not experience:
         experience = legacy_experience
 

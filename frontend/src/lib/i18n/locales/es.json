@@ -329,12 +329,13 @@
     },
     "errors": {
       "LLM_ERROR": "El modelo tuvo un error al adaptar tu hoja de vida. Reintenta.",
-      "INVALID_HONESTY": "La adaptación propuesta no pasó el control de honestidad. Reintenta con una descripción del puesto más corta o edita la hoja de vida.",
+      "INVALID_HONESTY": "La adaptación no pasó el control de honestidad: el modelo usó palabras o datos que no están en tu CV. Reintenta o revisa la hoja de vida que subiste.",
       "PLAN_LIMIT_REACHED": "Alcanzaste el límite de adaptaciones de tu plan este mes.",
       "NO_CV_FOUND": "No se encontró la hoja de vida seleccionada.",
       "FEATURE_DISABLED": "La función de adaptación está deshabilitada temporalmente.",
       "POLL_TIMEOUT": "La adaptación tardó demasiado. Reintenta en unos minutos.",
-      "GENERIC": "No se pudo adaptar la hoja de vida. Reintenta."
+      "GENERIC": "No se pudo adaptar la hoja de vida. Reintenta.",
+      "detailLabel": "Ver qué se rechazó"
     },
     "result": {
       "heading": "CV adaptado",

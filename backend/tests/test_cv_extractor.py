@@ -154,6 +154,78 @@ class TestSimpleSections:
         assert languages == ["Espanol", "Ingles"]
 
 
+class TestHeadingsWithQualifier:
+    """Headings that carry a qualifier ("EXPERIENCIA EN AUTOMATIZACION").
+
+    The CV that came out of the QA run wrote its headings that way, and
+    the extractor missed every one of them: the CV reached the
+    adaptation with no experience at all, and the honesty validator
+    rejected every rewrite of it.
+    """
+
+    CV_QUALIFIED = """Daniel Cordoba
+daniel@example.com
+
+RESUMEN PROFESIONAL
+Ingeniero de automatizacion e integraciones.
+
+EXPERIENCIA EN AUTOMATIZACION
+Analista de Datos & Automatizacion | Gobernacion del Archipelago
+Enero 2026 - Presente
+- Diseno pipelines ETL automatizados para datos administrativos
+
+PROYECTOS DE AUTOMATIZACION
+Pipeline de Prediccion | Santander Dataset
+- Pipeline automatizado de Machine Learning para prediccion con PyTorch
+
+EDUCACION
+Ingenieria en Ciencia de Datos | Universidad Pontificia
+2023 - 2026
+
+HABILIDADES TECNICAS
+IA & Machine Learning: GPT-4/OpenAI API, LLMs, PyTorch
+"""
+
+    def test_heading_with_qualifier_is_a_heading(self):
+        assert cv_extractor._match_heading("EXPERIENCIA EN AUTOMATIZACIÓN") == "experience"
+        assert cv_extractor._match_heading("HABILIDADES TÉCNICAS") == "skills"
+        assert cv_extractor._match_heading("PROYECTOS DE AUTOMATIZACIÓN") == "projects"
+
+    def test_qualified_headings_are_detected(self):
+        sections, _ = cv_extractor.split_sections(self.CV_QUALIFIED)
+        assert set(sections) == {"experience", "projects", "education", "skills"}
+
+    def test_a_sentence_starting_with_the_alias_is_not_a_heading(self):
+        """A sentence is not a heading, however it starts."""
+        assert cv_extractor._match_heading("Experiencia del usuario final") is None
+        assert cv_extractor._match_heading("Habilidades del equipo para el proyecto") is None
+
+    def test_dates_on_their_own_line_keep_the_title(self):
+        sections, _ = cv_extractor.split_sections(self.CV_QUALIFIED)
+        entries = cv_extractor.parse_entries(sections["experience"])
+
+        assert len(entries) == 1
+        assert entries[0]["title"] == "Analista de Datos & Automatizacion"
+        assert entries[0]["company"] == "Gobernacion del Archipelago"
+        assert entries[0]["dates"] == "Enero 2026 - Presente"
+        assert "pipelines ETL" in entries[0]["description"][0]
+
+    def test_projects_join_the_experience_list(self):
+        result = pdf_parser._build_structured_cv(self.CV_QUALIFIED, "es")
+
+        titles = [entry["title"] for entry in result["experience"]]
+        assert "Analista de Datos & Automatizacion" in titles
+        assert "Pipeline de Prediccion" in titles
+
+    def test_skills_drop_the_category_label(self):
+        """The category is a label; the technologies are the skills."""
+        result = pdf_parser._build_structured_cv(self.CV_QUALIFIED, "es")
+
+        assert "PyTorch" in result["skills"]
+        assert "GPT-4/OpenAI API" in result["skills"]
+        assert not any(skill.lower().startswith("ia & machine") for skill in result["skills"])
+
+
 class TestBuildStructured:
     """The payload the rest of the product consumes."""
 

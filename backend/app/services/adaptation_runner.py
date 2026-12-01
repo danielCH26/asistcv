@@ -84,6 +84,14 @@ STRICT_PROMPT_SUFFIX = (
     "Do NOT invent any new skill, company, or fact."
 )
 
+# The concrete violations of the previous attempt, handed back to the
+# model. Without them the retry is blind: the model is told that it
+# failed, but not what failed, so it repeats the same mistake.
+VIOLATIONS_HEADER = (
+    "\n[STRICT MODE] The validator rejected your previous answer for these "
+    "reasons. Fix exactly these, keep everything else:\n"
+)
+
 
 class AdaptationRunner:
     """Async orchestrator for a single ``CVAdaptation`` row.
@@ -153,6 +161,12 @@ class AdaptationRunner:
         cv_structured: dict[str, Any] = (
             source_cv.structured if source_cv is not None else {}
         )
+        # The raw text of the CV is the complete version of it: the
+        # professional summary and the exact wording of the skills
+        # block never reach ``structured``. A rewrite that reuses those
+        # words is not inventing anything, so the validator is allowed
+        # to read them.
+        cv_raw_text: str = (source_cv.raw_text or "") if source_cv is not None else ""
 
         logger.info(
             "adaptation_started",
@@ -166,6 +180,7 @@ class AdaptationRunner:
             source=cv_structured,
             jd_text=jd_text,
             owner_user_id=owner_user_id,
+            extra_vocabulary=cv_raw_text,
         )
 
         if adapted_dict is None:
@@ -244,6 +259,7 @@ class AdaptationRunner:
         source: dict[str, Any],
         jd_text: str,
         owner_user_id: int,
+        extra_vocabulary: str = "",
     ) -> tuple[dict[str, Any] | None, str | None, str | None]:
         """Run the LLM + validator loop with retries.
 
@@ -252,11 +268,16 @@ class AdaptationRunner:
         """
         last_error_code: str | None = None
         last_error_message: str | None = None
+        last_violations: list[str] = []
 
         for attempt in range(self._max_retries + 1):
             prompt_jd = jd_text
             if attempt > 0:
                 prompt_jd = f"{jd_text}{STRICT_PROMPT_SUFFIX}"
+                if last_violations:
+                    prompt_jd += VIOLATIONS_HEADER + "\n".join(
+                        f"- {violation}" for violation in last_violations[:10]
+                    )
             try:
                 adapted_obj = await self._llm_provider.generate_adaptation(
                     source,
@@ -278,7 +299,9 @@ class AdaptationRunner:
                 return None, last_error_code, last_error_message
 
             adapted_dict = adapted_obj.model_dump()
-            validation = validate_adaptation(source, adapted_dict)
+            validation = validate_adaptation(
+                source, adapted_dict, extra_vocabulary=extra_vocabulary
+            )
             if validation.ok:
                 return adapted_dict, None, None
 
@@ -289,7 +312,8 @@ class AdaptationRunner:
                 violations=validation.violations[:3],
             )
             last_error_code = "INVALID_HONESTY"
-            last_error_message = "; ".join(validation.violations[:3])
+            last_error_message = "; ".join(validation.violations[:5])
+            last_violations = list(validation.violations)
             if attempt < self._max_retries:
                 await asyncio.sleep(RETRY_SLEEP_SECONDS)
                 continue

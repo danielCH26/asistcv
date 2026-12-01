@@ -344,6 +344,11 @@ class TestAdaptationRunnerRetries:
         # The strict suffix only appears on retry attempts.
         assert "STRICT MODE" in llm.calls[1]["jd_text"]
         assert "STRICT MODE" not in llm.calls[0]["jd_text"]
+        # The retry carries the ACTUAL violations: without them the
+        # model is told it failed, but not what failed, and it repeats
+        # the same mistake on the next attempt.
+        assert "Kubernetes" in llm.calls[1]["jd_text"]
+        assert "not present in source" in llm.calls[1]["jd_text"]
 
     @pytest.mark.asyncio
     async def test_all_retries_exhausted_marks_invalid_honesty(

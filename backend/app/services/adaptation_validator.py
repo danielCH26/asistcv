@@ -10,14 +10,14 @@ Pipeline
 1. ``normalize`` lowercase, strip diacritics (NFKD + drop combining
    marks), strip non-alphanumeric except whitespace, collapse runs of
    whitespace, and strip common suffixes (``s`` / ``es`` / ``.`` / ``·``).
-2. ``_build_source_index`` flattens source skills, companies, and
-   experience metadata into normalized-token sets + a single normalized
-   blob of the experience bullet text.
+2. ``_source_blob`` flattens EVERY section of the source CV (experience
+   metadata + bullets, education, skills, languages) into one
+   normalized blob of text.
 3. ``validate_adaptation`` checks every adapted skill/company is a
    substring of the corresponding normalized source set; experience
    metadata (title/company/dates) is checked as substrings; rewritten
    descriptions are tokenized and every token longer than 2 chars must
-   appear in the source description blob.
+   appear in the source blob, unless it is a function word.
 4. Numbers in those descriptions are checked by a separate rule (see
    ``NumericClaim``) because a length filter cannot judge them: a
    fabricated metric is usually short ("40%", "2M"), and a legitimate
@@ -65,6 +65,168 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9\s]+")
 
 # Whitespace runs collapse to a single space.
 _WS_RE = re.compile(r"\s+")
+
+# Function words. They carry no fact: a rewrite that says "del sistema"
+# when the source says "del sistema" is fine, and a rewrite that says
+# "para" where the source never wrote "para" is not an invention
+# either. Treating them as leaks made the validator reject honest
+# rewrites, which is what the user reported.
+_STOPWORDS = frozenset(
+    {
+        # Spanish
+        "a",
+        "al",
+        "algo",
+        "ante",
+        "antes",
+        "como",
+        "con",
+        "contra",
+        "cual",
+        "cuando",
+        "de",
+        "del",
+        "desde",
+        "donde",
+        "dos",
+        "e",
+        "el",
+        "ella",
+        "ellos",
+        "en",
+        "entre",
+        "era",
+        "es",
+        "esa",
+        "ese",
+        "eso",
+        "esta",
+        "este",
+        "esto",
+        "estos",
+        "hacia",
+        "hay",
+        "la",
+        "las",
+        "le",
+        "les",
+        "lo",
+        "los",
+        "mas",
+        "me",
+        "mi",
+        "mis",
+        "mucho",
+        "muy",
+        "nada",
+        "ni",
+        "no",
+        "nos",
+        "nuestra",
+        "nuestro",
+        "o",
+        "otro",
+        "para",
+        "pero",
+        "por",
+        "porque",
+        "que",
+        "quien",
+        "se",
+        "sea",
+        "segun",
+        "ser",
+        "si",
+        "sin",
+        "sobre",
+        "solo",
+        "son",
+        "su",
+        "sus",
+        "tambien",
+        "tanto",
+        "te",
+        "tiene",
+        "todo",
+        "todos",
+        "tu",
+        "un",
+        "una",
+        "uno",
+        "unos",
+        "unas",
+        "y",
+        "ya",
+        # English
+        "a",
+        "about",
+        "all",
+        "also",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "but",
+        "by",
+        "can",
+        "for",
+        "from",
+        "had",
+        "has",
+        "have",
+        "he",
+        "her",
+        "his",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "our",
+        "out",
+        "over",
+        "she",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "to",
+        "up",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "which",
+        "who",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    }
+)
 
 
 @dataclass
@@ -136,21 +298,59 @@ def normalize(s: str) -> str:
     return cleaned
 
 
-def _source_blob(experience: list[dict]) -> str:
-    """Build a single normalized blob of every experience bullet.
+def _source_blob(source: dict, extra_vocabulary: str = "") -> str:
+    """Build a single normalized blob with EVERY word of the source CV.
+
+    The blob is what a rewritten bullet is compared against. It used to
+    hold only the experience descriptions, which made the rule reject
+    any rewrite that used a word from another section of the same CV
+    ("PyTorch" is in the skills section, so a bullet that names it was
+    reported as an invention). The blob now covers the whole CV: the
+    experience (title, company, dates, bullets), the education, the
+    skills and the languages.
+
+    ``extra_vocabulary`` adds the raw text of the CV (the caller passes
+    ``users_cvs.raw_text``). The structured payload is a lossy view of
+    the CV: the professional summary and the exact wording of the
+    skills block never reach it, and a rewrite that uses those words is
+    not inventing anything.
 
     Args:
-        experience: List of experience dicts with a ``description`` key.
+        source: The source CV, in the shape of ``UserCV.structured``.
+        extra_vocabulary: Raw text of the same CV, when available.
 
     Returns:
-        Concatenated normalized descriptions (whitespace-separated).
+        Concatenated normalized text (whitespace-separated).
     """
     parts: list[str] = []
-    for exp in experience or []:
-        desc = exp.get("description") or ""
-        if desc:
-            parts.append(normalize(desc))
-    return " ".join(parts)
+
+    def add(value: object) -> None:
+        if value is None:
+            return
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                add(item)
+            return
+        text = str(value).strip()
+        if text:
+            parts.append(normalize(text))
+
+    add(source.get("full_name"))
+    for exp in source.get("experience", []) or []:
+        add(exp.get("title"))
+        add(exp.get("company"))
+        add(exp.get("dates"))
+        add(exp.get("description"))
+    for entry in source.get("education", []) or []:
+        add(entry.get("title"))
+        add(entry.get("company"))
+        add(entry.get("institution"))
+        add(entry.get("dates"))
+        add(entry.get("description"))
+    add(source.get("skills"))
+    add(source.get("languages"))
+    add(extra_vocabulary)
+    return " ".join(part for part in parts if part)
 
 
 def _source_set(items: list[str]) -> set[str]:
@@ -754,7 +954,9 @@ def _validate_descriptions(
        reformats of numbers the source really did claim — are not
        rejected merely for not being literal substrings.
     2. **Token rule.** Every other token longer than 2 chars must appear
-       in the normalized source blob. Unchanged.
+       in the normalized source blob, unless it is a function word (a
+       preposition or an article carries no fact, so its absence from
+       the source is not an invention).
 
     Args:
         source_blob: Pre-normalized concatenation of source descriptions.
@@ -785,6 +987,8 @@ def _validate_descriptions(
                 continue
             if len(token) < _MIN_TOKEN_LEN:
                 continue
+            if token in _STOPWORDS:
+                continue
             if token in source_blob:
                 continue
             violations.append(
@@ -793,15 +997,20 @@ def _validate_descriptions(
     return violations
 
 
-def validate_adaptation(source: dict, adapted: dict) -> ValidationResult:
+def validate_adaptation(
+    source: dict,
+    adapted: dict,
+    *,
+    extra_vocabulary: str = "",
+) -> ValidationResult:
     """Validate an LLM-emitted adapted CV against the source CV.
 
     Enforces the Slice A honesty contract: every adapted skill and
     company must be a substring of the source after normalization; every
     experience block's metadata (title/company/dates) must likewise
     originate from the source; rewritten descriptions may only contain
-    tokens that already exist in the source description blob, and every
-    number in them must be a value the source bullets actually claim.
+    tokens that already exist in the source CV, and every number in them
+    must be a value the source bullets actually claim.
 
     The model is given permission to REWRITE bullets but not to INVENT
     facts; this is the gate that prevents silent drift.
@@ -819,6 +1028,12 @@ def validate_adaptation(source: dict, adapted: dict) -> ValidationResult:
             (``full_name``, ``experience``, ``skills``, ``education``,
             ``languages``).
         adapted: Adapted CV in the same shape as ``source``.
+        extra_vocabulary: Raw text of the same CV (``users_cvs
+            .raw_text``). The structured payload is a lossy view of the
+            CV — the professional summary and the exact wording of the
+            skills block never reach it — so a rewrite that reuses those
+            words is not inventing anything. Numbers are NOT taken
+            from here: the numeric rule keeps reading the bullets only.
 
     Returns:
         ``ValidationResult(ok=True, ...)`` when the adapted CV is honest.
@@ -838,7 +1053,7 @@ def validate_adaptation(source: dict, adapted: dict) -> ValidationResult:
             source_titles.add(normalize(exp["title"]))
         if exp.get("dates"):
             source_dates.add(normalize(exp["dates"]))
-    source_blob = _source_blob(source.get("experience", []))
+    source_blob = _source_blob(source, extra_vocabulary)
     source_claims = _extract_numeric_claims(
         _raw_description_text(source.get("experience", []))
     )

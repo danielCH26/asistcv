@@ -329,12 +329,13 @@
     },
     "errors": {
       "LLM_ERROR": "The model had an error while adapting your CV. Please retry.",
-      "INVALID_HONESTY": "The proposed adaptation failed the honesty check. Retry with a shorter job description or edit your CV.",
+      "INVALID_HONESTY": "The adaptation did not pass the honesty check: the model used words or facts that are not in your CV. Retry or review the CV you uploaded.",
       "PLAN_LIMIT_REACHED": "You reached your plan's adaptation limit this month.",
       "NO_CV_FOUND": "The selected CV was not found.",
       "FEATURE_DISABLED": "The adaptation feature is temporarily disabled.",
       "POLL_TIMEOUT": "The adaptation took too long. Retry in a few minutes.",
-      "GENERIC": "Could not adapt the CV. Please retry."
+      "GENERIC": "Could not adapt the CV. Please retry.",
+      "detailLabel": "See what was rejected"
     },
     "result": {
       "heading": "Adapted CV",

@@ -702,11 +702,24 @@ class TestHonestMetricsAllowed:
         result = validate_adaptation(source, adapted)
         assert result.ok is True, result.violations
 
-    def test_empty_source_description_skips_numeric_check(self) -> None:
-        """No source text to check against → the numeric rule abstains."""
+    def test_empty_source_description_still_rejects_invented_metrics(self) -> None:
+        """A source with no bullet text cannot vouch for a number.
+
+        The source blob used to hold the experience bullets ONLY, so a CV
+        whose bullets failed to parse made the whole description check
+        abstain — and the model was free to write "2M users" out of thin
+        air. The blob now covers the whole CV, so an unverifiable metric
+        is rejected even when the source has no bullet text.
+        """
         source = _cv_with_description("")
         adapted = _cv_with_description("Served 2M monthly active users.")
         result = validate_adaptation(source, adapted)
+        assert result.ok is False
+        assert any("2M" in v for v in _metric_violations(result)), result.violations
+
+    def test_completely_empty_source_abstains(self) -> None:
+        """Nothing to compare against → the description check abstains."""
+        result = validate_adaptation({}, {"experience": [{"description": "Served 2M users."}]})
         assert result.ok is True, result.violations
 
 
@@ -924,6 +937,76 @@ class TestPromptInjectionNeutralized:
         joined = " ".join(result.violations)
         for fabricated in ("Kyd", "Drool-PLYOWD", "CISO"):
             assert fabricated in joined, result.violations
+
+
+class TestSourceBlobCoversTheWholeCV:
+    """What a rewritten bullet is compared against is the WHOLE CV.
+
+    The blob used to hold the experience bullets only, so a rewrite that
+    named a technology from the CV's own skills section was reported as
+    an invention -- and every adaptation of a CV whose bullets failed to
+    parse was rejected for the same reason.
+    """
+
+    def test_a_technology_from_the_skills_section_is_not_a_leak(self) -> None:
+        source = _cv_with_description("Disenó pipelines ETL automatizados.")
+        source["skills"] = ["Python", "PyTorch"]
+        adapted = _cv_with_description("Disenó pipelines ETL automatizados con PyTorch.")
+        adapted["skills"] = list(source["skills"])
+        result = validate_adaptation(source, adapted)
+        assert result.ok is True, result.violations
+
+    def test_a_function_word_absent_from_the_source_is_not_a_leak(self) -> None:
+        """A preposition or an article carries no fact.
+
+        ``los`` is the only new word here, and the source never wrote
+        it: the rule must not report it as an invention.
+        """
+        source = _cv_with_description("Disenó pipelines ETL automatizados.")
+        adapted = _cv_with_description("Disenó los pipelines ETL automatizados.")
+        result = validate_adaptation(source, adapted)
+        assert result.ok is True, result.violations
+
+    def test_an_invented_technology_is_still_rejected(self) -> None:
+        source = _cv_with_description("Disenó pipelines ETL automatizados.")
+        adapted = _cv_with_description(
+            "Disenó pipelines ETL automatizados con Kubernetes."
+        )
+        result = validate_adaptation(source, adapted)
+        assert result.ok is False
+        assert any(
+            "kubernetes" in violation.lower() for violation in result.violations
+        ), result.violations
+
+    def test_an_invented_company_is_still_rejected(self) -> None:
+        source = _cv_with_description("Disenó pipelines ETL automatizados.")
+        adapted = _cv_with_description("Disenó pipelines ETL automatizados.")
+        adapted["experience"][0]["company"] = "Globex"
+        result = validate_adaptation(source, adapted)
+        assert result.ok is False
+        assert any("Globex" in v for v in result.violations), result.violations
+
+    def test_the_raw_text_of_the_cv_is_allowed_vocabulary(self) -> None:
+        """The professional summary never reaches ``structured``.
+
+        ``users_cvs.raw_text`` is the complete CV; a rewrite that reuses
+        a word from the summary is not inventing anything.
+        """
+        source = _cv_with_description("Disenó pipelines ETL automatizados.")
+        adapted = _cv_with_description(
+            "Disenó pipelines ETL automatizados para la agroindustria."
+        )
+
+        # Without the raw text the word is unknown: rejected.
+        assert validate_adaptation(source, adapted).ok is False
+
+        # With the raw text (the summary) the same word is sourced.
+        result = validate_adaptation(
+            source,
+            adapted,
+            extra_vocabulary="Ingeniero de automatizacion agroindustrial",
+        )
+        assert result.ok is True, result.violations
 
 
 # === Validation-path branch coverage (issue #26: 100% del path) ===

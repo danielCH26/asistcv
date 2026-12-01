@@ -160,10 +160,16 @@ COMMON_CITIES = {
 
 
 def _extract_skills(text: str) -> list[str]:
-    """Extract skills from text using keyword matching."""
+    """Extract skills from text using keyword matching.
+
+    ``TECH_SKILLS`` is a set, so iterating it directly gave a different
+    order on every process (string hashing is randomized), and the
+    ``[:15]`` cut then kept a DIFFERENT set of skills for the same CV on
+    every upload. The order is fixed here so the fallback is stable.
+    """
     text_lower = text.lower()
     found = []
-    for skill in TECH_SKILLS:
+    for skill in sorted(TECH_SKILLS):
         if skill in text_lower:
             # Normalize: title case for multi-word, capitalize for single
             if " " in skill:

@@ -152,6 +152,12 @@
 				{adaptErrorMessage($adaptationStore.errorCode, $adaptationStore.errorMessage ?? $_('adapt.errors.GENERIC'))}
 				<button type="button" on:click={() => adaptationStore.reset()}>{$_('adapt.cta.retry')}</button>
 			</p>
+			{#if $adaptationStore.errorCode === 'INVALID_HONESTY' && $adaptationStore.errorMessage}
+				<details class="adapt__error-detail">
+					<summary>{$_('adapt.errors.detailLabel')}</summary>
+					<p>{$adaptationStore.errorMessage}</p>
+				</details>
+			{/if}
 		{/if}
 
 		{#if $adaptationStore.status === 'pending'}
@@ -219,6 +225,17 @@
 		margin: 0;
 		color: var(--color-danger);
 		font-size: var(--text-sm);
+	}
+
+	.adapt__error-detail {
+		margin: 0;
+		color: var(--color-ink-muted);
+		font-size: var(--text-xs);
+	}
+
+	.adapt__error-detail p {
+		margin: var(--space-2) 0 0;
+		white-space: pre-wrap;
 	}
 
 	.adapt__empty {
