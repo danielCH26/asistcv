@@ -676,6 +676,21 @@ from the service dashboard.
 
 ## Troubleshooting
 
+- **Los planes no cargan o salen en otra moneda**: casi siempre es que el
+  frontend y el backend en producción están en **commits distintos**. El
+  frontend nuevo lee `plan.currency`; si el backend todavía sirve el catálogo
+  viejo, la portada muestra la moneda que ya no se cobra (o no muestra
+  nada). Un comando lo dice:
+
+  ```bash
+  cd backend && uv run python scripts/check_prod_billing.py
+  ```
+
+  Compara el catálogo del código local con el que sirve el backend
+  desplegado y sale con 1 si no coinciden, diciendo en qué. Si dice que no
+  están alineados, el backend es de un commit anterior: Render → el servicio
+  → **Manual Deploy → Deploy latest commit**. Despliega backend y frontend
+  **juntos**, que es lo que rompe la página cuando van por separado.
 - **Service "Deploy failed"**: check the **Logs** tab; most common cause is a
   missing env var (RuntimeError at startup) or the Dockerfile build error.
 - **`JWT_SECRET must be set to a secret value...` at startup**: Render is not
