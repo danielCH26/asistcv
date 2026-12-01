@@ -29,7 +29,6 @@ from app.llm.base import LLMProvider
 from app.llm.factory import get_llm_provider
 from app.services.cv_chat_agent import (
     MAX_MESSAGE_CHARS,
-    MAX_TRANSCRIPT_MESSAGES,
     run_chat_turn,
 )
 from app.services.cv_patch import apply_patch
