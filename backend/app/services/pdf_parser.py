@@ -291,11 +291,18 @@ def _build_structured_cv(text: str, locale: str) -> dict:
     phones = re.findall(phone_pattern, text)
     phone = phones[0] if phones else None
 
-    # Extract name (first non-empty line that's not too long and has no digits)
+    # Extract name (first line of the top block that can be a person's
+    # name). The old rule took the first short line without digits, so a
+    # CV opening with "CURRICULUM VITAE" carried that banner as the name:
+    # the adapted Harvard document titled itself "CURRICULUM VITAE" and
+    # the filename followed. Headings and document titles are rejected;
+    # the digits/length rules stay (contact lines and dates are out).
     name = None
     for line in lines[:5]:
         line = line.strip()
         if line and 2 <= len(line) <= 100 and not any(c.isdigit() for c in line):
+            if not cv_extractor.looks_like_person_name(line):
+                continue
             name = line
             break
 

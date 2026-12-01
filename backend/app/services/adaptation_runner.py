@@ -59,6 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.logging import get_logger
 from app.db.models import CVAdaptation, UserCV
 from app.llm.base import LLMProvider
+from app.services.adaptation_payload import merge_source_identity
 from app.services.adaptation_validator import validate_adaptation
 from app.services.rls_context import set_rls_user
 from app.services.tier_limits import increment_usage
@@ -191,6 +192,12 @@ class AdaptationRunner:
                 error_message=error_message or "adaptation failed",
             )
             return
+
+        # The rewrite only touches descriptions and skills; the identity
+        # of the candidate (name, contact, summary) is copied verbatim
+        # from the source CV so the exported Harvard document keeps its
+        # header block. Deterministic copy, no LLM in the loop.
+        merge_source_identity(cv_structured, adapted_dict)
 
         await self._persist_success(
             adaptation_id=adaptation_id,

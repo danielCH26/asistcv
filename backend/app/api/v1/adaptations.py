@@ -74,6 +74,7 @@ from app.services.adaptation_cache import (
     compute_jd_text_hash,
     get_cached,
 )
+from app.services.adaptation_payload import merge_source_identity
 from app.services.adaptation_runner import AdaptationRunner
 from app.services.cv_export import (
     MEDIA_TYPES,
@@ -543,6 +544,21 @@ async def export_adaptation(
         )
 
     payload = row.adapted_cv_json
+    # Rows adapted before the identity merge carried no contact or
+    # summary (the AdaptedCV contract did not include them), so their
+    # exported document opened without the Harvard header block. The
+    # source CV still holds that identity: merging here heals the old
+    # rows at export time. Shallow copy: the ORM JSON attribute must
+    # not be mutated in place (a dirty attribute would write on flush).
+    source_cv = (
+        await _resolve_cv_for_user(db, row.parent_cv_id, current_user.id)
+        if row.parent_cv_id is not None
+        else None
+    )
+    payload = merge_source_identity(
+        source_cv.structured if source_cv is not None else None,
+        dict(payload),
+    )
     try:
         content = render(payload, export_format)
     except Exception as exc:

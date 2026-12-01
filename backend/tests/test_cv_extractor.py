@@ -193,7 +193,9 @@ IA & Machine Learning: GPT-4/OpenAI API, LLMs, PyTorch
 
     def test_qualified_headings_are_detected(self):
         sections, _ = cv_extractor.split_sections(self.CV_QUALIFIED)
-        assert set(sections) == {"experience", "projects", "education", "skills"}
+        # "RESUMEN PROFESIONAL" es la sección de perfil; sus líneas son
+        # el "about me" del CV y ya no se descartan con el preámbulo.
+        assert set(sections) == {"profile", "experience", "projects", "education", "skills"}
 
     def test_a_sentence_starting_with_the_alias_is_not_a_heading(self):
         """A sentence is not a heading, however it starts."""
@@ -224,6 +226,64 @@ IA & Machine Learning: GPT-4/OpenAI API, LLMs, PyTorch
         assert "PyTorch" in result["skills"]
         assert "GPT-4/OpenAI API" in result["skills"]
         assert not any(skill.lower().startswith("ia & machine") for skill in result["skills"])
+
+
+class TestProfileSection:
+    """El perfil profesional ("Resumen", "Perfil", "About me").
+
+    Esas líneas caían al preámbulo y se descartaban: el payload
+    estructurado no tenía summary, así que el CV adaptado se exportaba
+    sin la sección PERFIL PROFESIONAL que el usuario reportó faltante.
+    """
+
+    def test_profile_headings_are_recognised(self):
+        assert cv_extractor._match_heading("RESUMEN PROFESIONAL") == "profile"
+        assert cv_extractor._match_heading("Perfil Profesional") == "profile"
+        assert cv_extractor._match_heading("PERFIL") == "profile"
+        assert cv_extractor._match_heading("About Me") == "profile"
+        assert cv_extractor._match_heading("OBJETIVO") == "profile"
+
+    def test_profile_lines_become_the_summary(self):
+        result = pdf_parser._build_structured_cv(
+            TestHeadingsWithQualifier.CV_QUALIFIED, "es"
+        )
+
+        assert result["summary"] == "Ingeniero de automatizacion e integraciones."
+
+    def test_a_cv_without_the_section_has_no_summary(self):
+        result = pdf_parser._build_structured_cv(CV_ES, "es")
+
+        assert result["summary"] is None
+
+    def test_a_sentence_starting_with_perfil_is_not_a_heading(self):
+        assert cv_extractor._match_heading("Perfil orientado a resultados") is None
+
+
+class TestLooksLikePersonName:
+    """Los rótulos del documento y los encabezados nunca son el nombre.
+
+    El primer renglón de un PDF suele ser "CURRICULUM VITAE"; tomarlo
+    como nombre hacía que el documento Harvard se titulárase con el
+    rótulo y no con la persona.
+    """
+
+    def test_document_titles_are_rejected(self):
+        assert not cv_extractor.looks_like_person_name("CURRICULUM VITAE")
+        assert not cv_extractor.looks_like_person_name("Hoja de Vida")
+        assert not cv_extractor.looks_like_person_name("CV")
+        assert not cv_extractor.looks_like_person_name("Resume")
+
+    def test_section_headings_are_rejected(self):
+        assert not cv_extractor.looks_like_person_name("PERFIL PROFESIONAL")
+        assert not cv_extractor.looks_like_person_name("EXPERIENCIA")
+
+    def test_contact_lines_are_rejected(self):
+        assert not cv_extractor.looks_like_person_name("juan@example.com")
+        assert not cv_extractor.looks_like_person_name("linkedin.com/in/juan")
+
+    def test_a_name_is_accepted(self):
+        assert cv_extractor.looks_like_person_name("Juan Pablo Gomez")
+        assert cv_extractor.looks_like_person_name("MARIA CAMILA RODRIGUEZ")
 
 
 class TestBuildStructured:

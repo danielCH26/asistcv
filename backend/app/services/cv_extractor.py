@@ -48,8 +48,12 @@ Design constraints
   product already expects — the same shape as
   ``app.llm.schemas.AdaptedCV`` (``experience[*]`` with title/company/
   dates/description, ``skills`` as a list of strings, ``education`` as a
-  list of dicts, ``languages`` as a list of strings). The adaptation
-  runner and the honesty validator keep working unchanged.
+  list of dicts, ``languages`` as a list of strings) plus the identity
+  fields the CV carries at the top (``full_name``, ``email``, ``phone``,
+  ``location``, ``summary``). The adaptation runner and the honesty
+  validator keep working unchanged; the runner copies the identity
+  fields into the adapted payload so the exported document keeps the
+  header block of the Harvard layout.
 * **Never worse than before.** When the text has no recognizable
   sections (a free-form CV, a scan with a broken layout), the caller
   falls back to the legacy keyword extraction instead of returning
@@ -118,6 +122,32 @@ SECTION_ALIASES: dict[str, frozenset[str]] = {
             "idiomas",
             "lenguas",
             "idiomasyotros",
+        }
+    ),
+    # Perfil profesional ("Perfil Profesional", "Resumen Ejecutivo",
+    # "About me"): el bloque de texto libre que presentaba la persona.
+    # Sin esta sección esas líneas caían al preámbulo y se descartaban,
+    # así que el CV estructurado perdía el "about me" y el documento
+    # adaptado salía sin la sección PERFIL PROFESIONAL.
+    "profile": frozenset(
+        {
+            "profile",
+            "professionalprofile",
+            "perfil",
+            "perfilprofesional",
+            "perfilpersonal",
+            "resumen",
+            "resumenprofesional",
+            "resumenejecutivo",
+            "presentacion",
+            "about",
+            "aboutme",
+            "summary",
+            "professionalsummary",
+            "careersummary",
+            "objetivo",
+            "objetivoprofesional",
+            "objective",
         }
     ),
     # Projects are work samples: they are parsed like experience entries and
@@ -271,6 +301,55 @@ def _match_heading(line: str) -> str | None:
             ):
                 return key
     return None
+
+
+# Lines that title the DOCUMENT instead of naming the person. Stored
+# already normalized (see ``_normalize_heading``). The first text line of
+# a PDF is often "CURRICULUM VITAE" or "HOJA DE VIDA"; picking it as the
+# candidate's name made the exported Harvard document carry the wrong
+# title (and "Unknown" names where every candidate line was a banner).
+_DOCUMENT_TITLE_ALIASES = frozenset(
+    {
+        "curriculumvitae",
+        "curriculum",
+        "cv",
+        "hojadevida",
+        "hojadevidaprofesional",
+        "resume",
+        "resumeprofesional",
+        "datospersonales",
+    }
+)
+
+
+# A contact line rather than a name: an email, a bare domain ("cv.example
+# .com") or a URL with or without scheme ("linkedin.com/in/juan").
+_CONTACT_LINE_RE = re.compile(
+    r"(@|https?://|www\.|[a-z0-9-]+\.(?:com|net|org|io|dev|co|es|info|me)\b)",
+    re.IGNORECASE,
+)
+
+
+def looks_like_person_name(line: str) -> bool:
+    """Whether a line reads as a person's name rather than document chrome.
+
+    Used by the name heuristic of ``pdf_parser``: the first usable line of
+    the PDF is the name only if it is not a section heading (now that the
+    profile sections are recognized, "PERFIL PROFESIONAL" as first line is
+    a heading, not a name), not a generic document title, and not a
+    contact line (an email address or a link is not a name either).
+
+    Args:
+        line: The candidate line, already stripped.
+
+    Returns:
+        ``True`` when the line is acceptable as a person's name.
+    """
+    if _match_heading(line) is not None:
+        return False
+    if _CONTACT_LINE_RE.search(line):
+        return False
+    return _normalize_heading(line) not in _DOCUMENT_TITLE_ALIASES
 
 
 def split_sections(text: str) -> tuple[dict[str, list[str]], list[str]]:
@@ -748,7 +827,9 @@ def build_structured(
     Returns:
         The structured CV dict. Sections that could not be parsed fall
         back to the keyword extraction, so a CV without recognizable
-        headings still produces a usable (if thinner) payload.
+        headings still produces a usable (if thinner) payload. The
+        profile section ("Perfil Profesional" / "Resumen" / "About me")
+        becomes ``summary``; without the section the key is ``None``.
     """
     sections, _preamble = split_sections(text)
 
@@ -781,6 +862,12 @@ def build_structured(
     if not languages:
         languages = legacy_languages
 
+    # The profile section is free text: joined it becomes the summary the
+    # exporter renders under "PERFIL PROFESIONAL". There is no keyword
+    # fallback for it — a CV without the section simply has no summary,
+    # and inventing one would be dishonest.
+    summary = " ".join(sections.get("profile", [])).strip() or None
+
     # The description of an entry is a list while parsing; the stored
     # shape is a single string (the validator and the exporter expect
     # text).
@@ -802,6 +889,7 @@ def build_structured(
         "email": email,
         "phone": phone,
         "location": location,
+        "summary": summary,
         "experience": experience,
         "education": education,
         "skills": skills,

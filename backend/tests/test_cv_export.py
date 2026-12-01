@@ -645,6 +645,76 @@ class TestAdaptationExportEndpoint:
             assert response.content.startswith(b"%PDF")
 
     @pytest.mark.asyncio
+    async def test_export_merges_the_source_identity_into_old_rows(
+        self, async_client, clean_db, override_get_session
+    ):
+        """Filas adaptadas antes de la fusión exportan un documento completo.
+
+        El JSON de la fila es la forma vieja del contrato ``AdaptedCV``:
+        sin contacto, sin resumen y con skills vacías. El endpoint los
+        toma del CV fuente, así que el documento Harvard sale con su
+        bloque de encabezado (nombre, contacto, PERFIL PROFESIONAL) y la
+        sección HABILIDADES.
+        """
+        import io
+
+        from pypdf import PdfReader
+
+        user = await _create_user(clean_db, "adaptmerge@example.com")
+        source_structured = {
+            **STRUCTURED,
+            "summary": "Ingeniera backend con enfoque en fiabilidad.",
+        }
+
+        async with clean_db.session_factory() as session:
+            cv = UserCV(
+                owner_user_id=user.id,
+                original_filename="cv.pdf",
+                structured=source_structured,
+                content_version=1,
+            )
+            session.add(cv)
+            await session.commit()
+            await session.refresh(cv)
+
+            row = CVAdaptation(
+                parent_cv_id=cv.id,
+                owner_user_id=user.id,
+                jd_text_hash="hash",
+                adapted_cv_json={
+                    "full_name": "Ana Torres",
+                    "experience": [],
+                    "skills": [],
+                    "education": [],
+                    "languages": [],
+                },
+                content_version=1,
+                status="completed",
+            )
+            session.add(row)
+            await session.commit()
+            await session.refresh(row)
+            row_id = row.id
+
+        async with _override_current_user(user), _enable_adaptation_flag():
+            response = await async_client.get(
+                f"/v1/adaptations/{row_id}/export?format=pdf"
+            )
+
+        assert response.status_code == 200
+        assert response.content.startswith(b"%PDF")
+        text = "\n".join(
+            page.extract_text()
+            for page in PdfReader(io.BytesIO(response.content)).pages
+        )
+        # La línea de contacto y el resumen vienen del CV fuente.
+        assert "ana.torres@example.com" in text
+        assert "PERFIL PROFESIONAL" in text
+        assert "Ingeniera backend" in text
+        # Las skills vacías de la fila caen al fallback del fuente.
+        assert "Python | FastAPI | PostgreSQL" in text
+
+    @pytest.mark.asyncio
     async def test_export_pending_adaptation_is_409(
         self, async_client, clean_db, override_get_session
     ):

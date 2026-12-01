@@ -227,6 +227,13 @@ export interface AdaptedExperienceItem {
 
 export interface AdaptedCV {
 	full_name: string;
+	// Identidad copiada textualmente del CV fuente por el runner (no la
+	// emite el modelo). Filas adaptadas antes de esa fusión no la traen:
+	// por eso todos los campos son opcionales.
+	email?: string | null;
+	phone?: string | null;
+	location?: string | null;
+	summary?: string | null;
 	experience: AdaptedExperienceItem[];
 	skills: string[];
 	education?: Record<string, unknown>[];

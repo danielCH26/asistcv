@@ -311,8 +311,9 @@ def _source_blob(source: dict, extra_vocabulary: str = "") -> str:
 
     ``extra_vocabulary`` adds the raw text of the CV (the caller passes
     ``users_cvs.raw_text``). The structured payload is a lossy view of
-    the CV: the professional summary and the exact wording of the
-    skills block never reach it, and a rewrite that uses those words is
+    the CV: the professional summary only reaches it when the CV carries
+    a recognizable profile heading, and the exact wording of the skills
+    block may not reach it either, so a rewrite that uses those words is
     not inventing anything.
 
     Args:
@@ -1030,10 +1031,11 @@ def validate_adaptation(
         adapted: Adapted CV in the same shape as ``source``.
         extra_vocabulary: Raw text of the same CV (``users_cvs
             .raw_text``). The structured payload is a lossy view of the
-            CV — the professional summary and the exact wording of the
-            skills block never reach it — so a rewrite that reuses those
-            words is not inventing anything. Numbers are NOT taken
-            from here: the numeric rule keeps reading the bullets only.
+            CV — the professional summary only reaches it when the CV
+            carries a recognizable profile heading — so a rewrite that
+            reuses those words is not inventing anything. Numbers are
+            NOT taken from here: the numeric rule keeps reading the
+            bullets only.
 
     Returns:
         ``ValidationResult(ok=True, ...)`` when the adapted CV is honest.

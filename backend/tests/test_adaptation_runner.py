@@ -490,6 +490,212 @@ class TestAdaptationRunnerRetries:
             assert updated.error_code == "LLM_ERROR"
 
 
+# === Identity merge (nombre / contacto / summary / skills) ===
+
+
+class TestAdaptationRunnerIdentityMerge:
+    """El payload completado lleva la identidad del CV fuente textual.
+
+    El contrato del LLM solo reescribe descripciones y subconjunta
+    skills: nombre, contacto y resumen se copian del CV fuente después
+    de validar, para que el documento Harvard exportado conserve su
+    bloque de encabezado (nombre, línea de contacto y PERFIL
+    PROFESIONAL).
+    """
+
+    async def _seed_cv_with_identity(self, clean_db) -> tuple[User, UserCV]:
+        async with clean_db.session_factory() as session:
+            user = User(
+                email="identity@example.com",
+                password_hash="x",
+                role="job_seeker",
+                full_name="Owner",
+            )
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+
+            cv = UserCV(
+                owner_user_id=user.id,
+                original_filename="cv.pdf",
+                structured={
+                    "full_name": "Juan Perez",
+                    "email": "juan@example.com",
+                    "phone": "+57 300 123 4567",
+                    "location": "Bogota",
+                    "summary": "Ingeniero de datos con 6 anos de experiencia.",
+                    "experience": [
+                        {
+                            "title": "Data Analyst",
+                            "company": "Acme",
+                            "dates": "2020-2024",
+                            "description": "Built Python pipelines for reporting.",
+                        }
+                    ],
+                    "skills": ["Python", "SQL"],
+                    "education": [],
+                    "languages": ["English"],
+                },
+                content_version=1,
+            )
+            session.add(cv)
+            await session.commit()
+            await session.refresh(cv)
+            return user, cv
+
+    @pytest.mark.asyncio
+    async def test_completed_payload_carries_source_identity(
+        self, clean_db, monkeypatch
+    ) -> None:
+        """Nombre erroneo del modelo + contacto ausente → el payload sale con la identidad real."""
+        user, cv = await self._seed_cv_with_identity(clean_db)
+        row = await _insert_pending_row(clean_db, owner_user_id=user.id, cv_id=cv.id)
+
+        llm = _FakeLLM()
+        source = cv.structured
+        # El contrato del LLM no lleva contacto ni summary, y el nombre
+        # que devuelve no se valida: por eso la copia es del runner.
+        llm.set_responses(
+            [
+                AdaptedCV(
+                    full_name="Someone Else",
+                    experience=[
+                        AdaptedExperienceItem(
+                            title=exp["title"],
+                            company=exp["company"],
+                            dates=exp["dates"],
+                            description=exp["description"],
+                        )
+                        for exp in source["experience"]
+                    ],
+                    skills=list(source["skills"]),
+                    education=[],
+                    languages=list(source["languages"]),
+                )
+            ]
+        )
+
+        async def _noop_increment(session, user_id, resource):  # noqa: ARG001
+            return None
+
+        monkeypatch.setattr(
+            "app.services.adaptation_runner.increment_usage", _noop_increment
+        )
+
+        runner = AdaptationRunner(
+            session_factory=clean_db.session_factory,
+            llm_provider=llm,
+        )
+        await runner.run(row.id)
+
+        async with clean_db.session_factory() as session:
+            await set_rls_user(session, user.id, "job_seeker")
+            updated = await session.get(CVAdaptation, row.id)
+            assert updated is not None
+            assert updated.status == "completed"
+            payload = updated.adapted_cv_json
+            assert payload["full_name"] == "Juan Perez"
+            assert payload["email"] == "juan@example.com"
+            assert payload["phone"] == "+57 300 123 4567"
+            assert payload["location"] == "Bogota"
+            assert payload["summary"] == "Ingeniero de datos con 6 anos de experiencia."
+
+    @pytest.mark.asyncio
+    async def test_empty_skills_fall_back_to_the_source_list(
+        self, clean_db, monkeypatch
+    ) -> None:
+        """Skills vacías del modelo → el payload lleva las del fuente.
+
+        Es el estado final habitual de un reintento estricto: el modelo
+        parafrasea una skill, el validador la rechaza y el modelo
+        responde con la lista vacía; el documento exportado perdía la
+        sección HABILIDADES.
+        """
+        user, cv = await self._seed_cv_with_identity(clean_db)
+        row = await _insert_pending_row(clean_db, owner_user_id=user.id, cv_id=cv.id)
+
+        llm = _FakeLLM()
+        source = cv.structured
+        llm.set_responses(
+            [
+                AdaptedCV(
+                    full_name=source["full_name"],
+                    experience=[
+                        AdaptedExperienceItem(
+                            title=exp["title"],
+                            company=exp["company"],
+                            dates=exp["dates"],
+                            description=exp["description"],
+                        )
+                        for exp in source["experience"]
+                    ],
+                    skills=[],
+                    education=[],
+                    languages=list(source["languages"]),
+                )
+            ]
+        )
+
+        async def _noop_increment(session, user_id, resource):  # noqa: ARG001
+            return None
+
+        monkeypatch.setattr(
+            "app.services.adaptation_runner.increment_usage", _noop_increment
+        )
+
+        runner = AdaptationRunner(
+            session_factory=clean_db.session_factory,
+            llm_provider=llm,
+        )
+        await runner.run(row.id)
+
+        async with clean_db.session_factory() as session:
+            await set_rls_user(session, user.id, "job_seeker")
+            updated = await session.get(CVAdaptation, row.id)
+            assert updated is not None
+            assert updated.status == "completed"
+            assert updated.adapted_cv_json["skills"] == ["Python", "SQL"]
+
+    @pytest.mark.asyncio
+    async def test_sparse_source_does_not_invent_identity_keys(
+        self, clean_db, monkeypatch
+    ) -> None:
+        """Un CV fuente sin contacto no agrega llaves vacías al payload."""
+        user, cv = await _seed_owner_and_cv(clean_db)
+        row = await _insert_pending_row(
+            clean_db, owner_user_id=user.id, cv_id=cv.id
+        )
+
+        llm = _FakeLLM()
+        llm.set_responses([_valid_adapted(cv.structured)])
+
+        async def _noop_increment(session, user_id, resource):  # noqa: ARG001
+            return None
+
+        monkeypatch.setattr(
+            "app.services.adaptation_runner.increment_usage", _noop_increment
+        )
+
+        runner = AdaptationRunner(
+            session_factory=clean_db.session_factory,
+            llm_provider=llm,
+        )
+        await runner.run(row.id)
+
+        async with clean_db.session_factory() as session:
+            await set_rls_user(session, user.id, "job_seeker")
+            updated = await session.get(CVAdaptation, row.id)
+            assert updated is not None
+            assert updated.status == "completed"
+            payload = updated.adapted_cv_json
+            assert "email" not in payload
+            assert "phone" not in payload
+            assert "location" not in payload
+            assert "summary" not in payload
+            # Las skills del modelo (no vacías) no se tocan.
+            assert payload["skills"] == cv.structured["skills"]
+
+
 # === Idempotency / safety
 
 

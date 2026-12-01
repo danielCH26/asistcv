@@ -49,6 +49,28 @@ class TestBuildStructuredCV:
         result = pdf_parser._build_structured_cv(text, "en")
         assert result["full_name"] == "John Doe"
 
+    def test_name_skips_a_document_title_banner(self):
+        """"CURRICULUM VITAE" titula el documento, no nombra a la persona.
+
+        Era la causa del título equivocado en el CV adaptado: el banner
+        inicial se colaba como nombre y el documento Harvard se titulaba
+        con él (también el nombre del archivo exportado).
+        """
+        text = "CURRICULUM VITAE\nJuan Perez\njuan@example.com"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == "Juan Perez"
+
+    def test_name_skips_a_profile_heading(self):
+        text = "PERFIL PROFESIONAL\nJuan Perez\njuan@example.com"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == "Juan Perez"
+
+    def test_name_skips_an_email_line(self):
+        """Un email no tiene dígitos pero tampoco es un nombre."""
+        text = "CURRICULUM VITAE\njuan.perez@example.com\n+57 300 123 4567"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == "Unknown"
+
 
 class TestParsePDF:
     """Tests for full PDF parsing."""

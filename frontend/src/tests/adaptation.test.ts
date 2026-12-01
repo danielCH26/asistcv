@@ -185,6 +185,33 @@ describe('AdaptationResult.svelte', () => {
 		expect(screen.getByText(/Diseñé servicios en Python sobre AWS Lambda\./)).toBeTruthy();
 	});
 
+	it('muestra la línea de contacto y el perfil profesional cuando el payload los trae', () => {
+		// La identidad (contacto + resumen) la copia el runner desde el CV
+		// fuente; el documento Harvard la renderiza como bloque de encabezado
+		// y la UI debe reflejar lo mismo que va a salir en el PDF.
+		render(AdaptationResult, {
+			adapted: {
+				...ADAPTED_CV,
+				email: 'ana.perez@example.com',
+				phone: '+57 300 123 4567',
+				location: 'Bogotá',
+				summary: 'Ingeniera backend con enfoque en fiabilidad.'
+			}
+		});
+
+		expect(
+			screen.getByText(/ana\.perez@example\.com · \+57 300 123 4567 · Bogotá/)
+		).toBeTruthy();
+		expect(screen.getByRole('heading', { name: /perfil profesional/i })).toBeTruthy();
+		expect(screen.getByText(/Ingeniera backend con enfoque en fiabilidad\./)).toBeTruthy();
+	});
+
+	it('sin contacto ni resumen no los pinta', () => {
+		render(AdaptationResult, { adapted: ADAPTED_CV });
+
+		expect(screen.queryByRole('heading', { name: /perfil profesional/i })).toBeNull();
+	});
+
 	it('muestra fallback — cuando no hay skills ni experiencia', () => {
 		render(AdaptationResult, {
 			adapted: { full_name: 'Solo', experience: [], skills: [] }

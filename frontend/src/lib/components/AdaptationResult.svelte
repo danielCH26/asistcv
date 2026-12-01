@@ -3,12 +3,28 @@
 	import type { AdaptedCV } from '$api/types';
 
 	export let adapted: AdaptedCV;
+
+	// Línea de contacto estilo Harvard: solo lo que el payload traiga.
+	$: contact = [adapted.email, adapted.phone, adapted.location].filter(
+		(value) => typeof value === 'string' && value.trim() !== ''
+	);
 </script>
 
 <article class="adaptation-result">
 	<header class="adaptation-result__header">
 		<h3 class="adaptation-result__name">{adapted.full_name}</h3>
 	</header>
+
+	{#if contact.length > 0}
+		<p class="adaptation-result__contact">{contact.join(' · ')}</p>
+	{/if}
+
+	{#if adapted.summary}
+		<section class="adaptation-result__section">
+			<h4 class="adaptation-result__heading">{$_('adapt.result.profileHeading')}</h4>
+			<p class="adaptation-result__summary">{adapted.summary}</p>
+		</section>
+	{/if}
 
 	<section class="adaptation-result__section">
 		<h4 class="adaptation-result__heading">{$_('adapt.result.skillsHeading')}</h4>
@@ -66,6 +82,18 @@
 		margin: 0;
 		font-size: var(--text-lg);
 		color: var(--color-ink-strong);
+	}
+
+	.adaptation-result__contact {
+		margin: 0;
+		font-size: var(--text-sm);
+		color: var(--color-ink-muted);
+	}
+
+	.adaptation-result__summary {
+		margin: 0;
+		color: var(--color-ink);
+		line-height: var(--leading-normal);
 	}
 
 	.adaptation-result__section {

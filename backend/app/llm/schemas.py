@@ -63,8 +63,15 @@ class AdaptedCV(BaseModel):
     Same shape as ``UserCV.structured`` so the runner can persist the LLM
     output directly to ``CVAdaptation.adapted_cv_json`` without reshaping.
     Only ``experience[*].description`` is rewritten; everything else
-    (full_name, skills, education, languages, experience metadata) is
-    expected to be a subset/verbatim copy of the source.
+    (``full_name``, ``skills``, ``education``, ``languages``, experience
+    metadata) is expected to be a subset/verbatim copy of the source.
+
+    The candidate's identity — ``full_name``, ``email``, ``phone``,
+    ``location``, ``summary`` — is NOT taken from the model: the runner
+    copies those fields verbatim from the source CV after validation
+    (``app.services.adaptation_payload``), so the exported Harvard
+    document always carries its header block (name, contact line,
+    PERFIL PROFESIONAL) even when the model drops or mangles them.
     """
 
     full_name: str = Field(..., description="Candidate's full name (verbatim from source)")
