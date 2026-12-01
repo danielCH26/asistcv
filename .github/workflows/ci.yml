@@ -249,8 +249,22 @@ jobs:
       - name: Trigger Render deploy hook
         env:
           RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # El deploy hook despliega SIEMPRE la ultima commit de la rama, no
+          # la de esta corrida. Sin esta comprobacion, una commit mas nueva
+          # (publicada mientras corria esta CI) sale a produccion con su
+          # propia CI todavia en curso. Si la cabeza ya no es la de esta
+          # corrida, el deploy lo hace la CI de esa commit.
+          head_sha="$(curl -sSf -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" \
+            | jq -r '.object.sha')"
+          if [ "$head_sha" != "$GITHUB_SHA" ]; then
+            echo "::notice::la cabeza de main es $head_sha y esta corrida valido $GITHUB_SHA: el deploy lo dispara la corrida de CI de $head_sha"
+            echo "deploy omitido (la cabeza de main se movio)"
+            exit 0
+          fi
           # El secret se copia tal cual. Dos cosas lo arruinan en el camino:
           # un salto de línea al final (un pipe de PowerShell lo añade) y un
           # BOM al principio (PowerShell 5.1 escribe en UTF-8 con BOM cuando

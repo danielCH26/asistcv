@@ -629,6 +629,12 @@ verde: el deploy nunca adelanta a un commit con los tests en rojo.
 El frontend no necesita nada de esto: Cloudflare Pages sí tiene su app
 instalada y despliega solo con cada push.
 
+El deploy hook despliega **la última commit de la rama**, no la de la corrida
+que lo llama. El job `deploy-render` lo comprueba antes de llamar: si la
+cabeza de `main` ya no es el commit que esa CI validó, no despliega y lo deja
+en manos de la CI de esa commit. Sin esa comprobación, una commit publicada
+mientras corría la CI salía a producción con su propia CI todavía en curso.
+
 Para rotar el hook: Render → Settings → Deploy → **Regenerate hook**, y
 volver a guardarlo. **Con `--body`, nunca con un pipe**:
 
