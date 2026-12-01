@@ -10,6 +10,7 @@ vi.mock('$api/client', () => ({
 
 import { apiClient } from '$api/client';
 import { auditStore } from '$stores/audit';
+import { session } from '$stores/session';
 import AuditPage from '../routes/audit/+page.svelte';
 
 const mockedAudit = vi.mocked(apiClient.auditAnonymous);
@@ -23,9 +24,23 @@ const RESULT = {
 	reasoning: 'Buen match general.'
 };
 
+const SESSION = {
+	accessToken: 'access-token',
+	refreshToken: 'refresh-token',
+	user: {
+		id: 1,
+		email: 'ana@example.com',
+		role: 'job_seeker' as const,
+		full_name: 'Ana Pérez',
+		locale: 'es'
+	},
+	expiresAt: Date.now() + 10 * 60 * 1000
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	auditStore.reset();
+	session.clear();
 });
 
 // Localizado por placeholder, no por el label. El placeholder distingue este
@@ -157,5 +172,32 @@ describe('audit page — JD opcional', () => {
 		await waitFor(() => expect(mockedAudit).toHaveBeenCalledTimes(1));
 		const payload = mockedAudit.mock.calls[0][0];
 		expect(payload.jd_text).toBe('x'.repeat(60));
+	});
+});
+
+describe('audit page — CTA de registro según la sesión', () => {
+	async function submitAndWaitForTheResult() {
+		mockedAudit.mockResolvedValueOnce(RESULT);
+		render(AuditPage);
+
+		await selectPdf();
+		await fireEvent.click(screen.getByRole('button', { name: /auditar mi cv/i }));
+		await waitFor(() => expect(screen.getByText(String(RESULT.score))).toBeTruthy());
+	}
+
+	it('con sesión activa el resultado NO muestra el CTA de registro', async () => {
+		// "Crea tu cuenta para guardar" le dice a quien ya está logueado
+		// que no lo está — parte de la confusión de "audit me desloguea".
+		session.set(SESSION);
+
+		await submitAndWaitForTheResult();
+
+		expect(screen.queryByText(/crea tu cuenta para guardar/i)).toBeNull();
+	});
+
+	it('sin sesión el resultado sí muestra el CTA de registro', async () => {
+		await submitAndWaitForTheResult();
+
+		expect(screen.getByText(/crea tu cuenta para guardar/i)).toBeTruthy();
 	});
 });

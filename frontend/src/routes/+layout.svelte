@@ -20,11 +20,14 @@
 	 * La APP es oscura e instrumentada: es donde se trabaja.
 	 *
 	 * La portada aparece cuando la persona NO tiene cuenta: si ya la tiene,
-	 * "/" es la herramienta y tiene que verse como la herramienta. El funnel
-	 * anónimo de auditoría (3 al día, sin registro) va en la misma superficie
-	 * clara, porque es la puerta de entrada sin compromiso. Los documentos
-	 * legales (/terms, /privacy, /cookies) también viven acá: son páginas
-	 * editoriales enlazadas desde el pie, no pantallas de trabajo.
+	 * "/" es la herramienta y tiene que verse como la herramienta. Lo mismo
+	 * aplica a /audit: es el funnel anónimo (3 al día, sin registro) y vive
+	 * en la superficie clara SOLO sin sesión. Con sesión, el encabezado de
+	 * marketing siempre pinta "Iniciar sesión" y "Registrarse", y navegar
+	 * ahí desde la app se lee como un deslogueo aunque el token siga vivo.
+	 * Los documentos legales (/terms, /privacy, /cookies) también viven en
+	 * la superficie clara: son páginas editoriales enlazadas desde el pie,
+	 * no pantallas de trabajo.
 	 */
 	const LEGAL_PATHS = ['/terms', '/privacy', '/cookies'];
 
@@ -40,7 +43,7 @@
 	$: isMarketing =
 		pathname === '/login' ||
 		pathname === '/signup' ||
-		pathname === '/audit' ||
+		(pathname === '/audit' && !$isAuthenticated) ||
 		LEGAL_PATHS.some((p) => pathname.startsWith(p)) ||
 		(pathname === '/' && !$isAuthenticated);
 

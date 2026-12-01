@@ -2,7 +2,7 @@
 	import { _ } from 'svelte-i18n';
 	import { get } from 'svelte/store';
 	import { auditStore } from '$stores/audit';
-	import { setPendingAuditToken } from '$stores/session';
+	import { isAuthenticated, setPendingAuditToken } from '$stores/session';
 
 	const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -293,10 +293,16 @@
 					{/if}
 				{/if}
 
-				<p class="audit__signup-cta">
-					{$_('audit.signupCta')}
-					<a href="/signup">{$_('audit.signupLink')}</a>
-				</p>
+				{#if !get(isAuthenticated)}
+					<!-- El CTA de registro es parte del funnel anónimo: a quien ya
+					     tiene sesión pedirle "crea tu cuenta" le dice que no está
+					     logueado, que es exactamente lo que se reportaba como
+					     "audit me desloguea". -->
+					<p class="audit__signup-cta">
+						{$_('audit.signupCta')}
+						<a href="/signup">{$_('audit.signupLink')}</a>
+					</p>
+				{/if}
 			</section>
 		</section>
 	{/if}
