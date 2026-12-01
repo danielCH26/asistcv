@@ -29,6 +29,7 @@ from app.llm.base import LLMProvider
 from app.llm.factory import get_llm_provider
 from app.services.cv_chat_agent import (
     MAX_MESSAGE_CHARS,
+    MAX_TRANSCRIPT_MESSAGES,
     run_chat_turn,
 )
 from app.services.cv_patch import apply_patch
@@ -70,7 +71,9 @@ class ChatPatchIn(BaseModel):
 
 class ChatNextRequest(BaseModel):
     jd_text: str = Field(default="", max_length=8000)
-    transcript: list[ChatMessageIn] = Field(default_factory=list, max_length=40)
+    transcript: list[ChatMessageIn] = Field(
+        default_factory=list, max_length=MAX_TRANSCRIPT_MESSAGES
+    )
     locale: Literal["es", "en"] = "es"
 
 
