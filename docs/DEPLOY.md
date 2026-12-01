@@ -25,12 +25,30 @@ How to deploy the AsistCV backend (FastAPI + Docker) to Render's free tier.
 | **Name** | `asistcv-backend` |
 | **Project** | `asistcv` (optional, groups the service) |
 | **Language / Runtime** | **Docker** (auto-detected from `backend/Dockerfile`) |
-| **Root Directory** | `backend` ← important: monorepo, Dockerfile is inside backend/ |
+| **Root Directory** | *(empty — the repo root)*, see the note below |
+| **Dockerfile Path** | `backend/Dockerfile` |
+| **Docker Build Context** | `backend` |
 | **Region** | closest to you (e.g. São Paulo if available, otherwise Oregon/Virginia) |
 | **Branch** | `main` |
 | **Instance Type** | **Free** |
 
 4. Click **Deploy Web Service** (first deploy takes 3-5 min: Docker build + image pull)
+
+> **Root Directory must stay empty in this monorepo.** Render treats it as the
+> boundary of both the build *and* the auto-deploy trigger: "code changes
+> outside of this directory do not trigger an auto-deploy". With Root Directory
+> = `backend`, a commit that only touches `frontend/` (or `docs/`) never
+> deploys — the fix lands in GitHub while production keeps serving the old
+> code. That is exactly what happened on 2026-12-01: the billing fix was in
+> `main` and the plans still showed the old catalogue until a manual deploy.
+>
+> With it empty, Render builds from the repo root, so **Dockerfile Path** and
+> **Docker Build Context** have to carry the `backend/` prefix themselves.
+> The context must stay `backend` (not the repo root) because
+> `backend/.dockerignore` lives there and keeps `.env`, `.venv/` and `tests/`
+> out of the build context. Changing the Root Directory makes Render show a
+> *Verify Settings* modal: put `backend/Dockerfile` and `backend` there before
+> clicking **Update Fields**, or the build fails to find the Dockerfile.
 
 ## 2. Environment Variables
 
@@ -591,6 +609,11 @@ flow is:
 push to main → CI green → Render auto-deploy → new version live
 ```
 
+This holds for pushes that only touch files outside `backend/` (frontend,
+docs) **because the Root Directory is empty** — see the note in §1. If a push
+lands and the service's deploy list stays quiet, check that Root Directory
+was not set back to `backend`.
+
 To make CI gate the deploy: Render → Settings → **Build & Deploy** →
 **Deploy Hook** or enable "Wait for CI" via GitHub Checks (Render → Settings →
 "Prevent deploy if build fails" / GitHub integration settings).
@@ -694,6 +717,14 @@ from the service dashboard.
   están alineados, el backend es de un commit anterior: Render → el servicio
   → **Manual Deploy → Deploy latest commit**. Despliega backend y frontend
   **juntos**, que es lo que rompe la página cuando van por separado.
+- **Un push a `main` no dispara ningún deploy**: casi siempre es que el
+  **Root Directory** del servicio volvió a ser `backend`, y Render ignora los
+  commits que no tocan ese directorio (los de `frontend/` o `docs/`). Se
+  comprueba en Settings → Build → **Root Directory**: debe estar **vacío**,
+  con **Dockerfile Path** = `backend/Dockerfile` y **Docker Build Context** =
+  `backend`. En la pestaña **Deploys**, cada deploy dice su **TRIGGER**
+  ("Commit pushed", "Base directory updated", …): si no aparece ninguno nuevo,
+  el push no llegó a disparar nada.
 - **Service "Deploy failed"**: check the **Logs** tab; most common cause is a
   missing env var (RuntimeError at startup) or the Dockerfile build error.
 - **`JWT_SECRET must be set to a secret value...` at startup**: Render is not
