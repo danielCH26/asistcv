@@ -630,11 +630,17 @@ El frontend no necesita nada de esto: Cloudflare Pages sí tiene su app
 instalada y despliega solo con cada push.
 
 Para rotar el hook: Render → Settings → Deploy → **Regenerate hook**, y
-volver a guardarlo:
+volver a guardarlo. **Con `--body`, nunca con un pipe**:
 
 ```bash
-gh secret set RENDER_DEPLOY_HOOK -R danielCH26/asistcv
+gh secret set RENDER_DEPLOY_HOOK -R danielCH26/asistcv --body "<la URL del deploy hook>"
 ```
+
+Un pipe (`... | gh secret set ...`) desde PowerShell 5.1 mete un BOM al
+principio y un salto de línea al final: la URL queda con basura y curl falla
+con `URL rejected: Port number was not a decimal number`. El job
+`deploy-render` limpia BOM y saltos de línea igual, pero el secret se
+guarda limpio.
 
 Si algún día se instala la app de Render en el repo, el hook y el job
 `deploy-render` sobran: hay que quitar el job para no desplegar dos veces.

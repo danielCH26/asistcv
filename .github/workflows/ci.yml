@@ -251,10 +251,13 @@ jobs:
           RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
           set -euo pipefail
-          # El secret se copia tal cual. Si al guardarlo se coló un salto de
-          # línea (un pipe de PowerShell los añade al final), curl no puede
-          # parsear la URL y falla con "URL rejected". Se limpia antes.
+          # El secret se copia tal cual. Dos cosas lo arruinan en el camino:
+          # un salto de línea al final (un pipe de PowerShell lo añade) y un
+          # BOM al principio (PowerShell 5.1 escribe en UTF-8 con BOM cuando
+          # su consola usa utf-8). Con cualquiera de los dos, curl no puede
+          # parsear la URL ("URL rejected") y el deploy nunca sale.
           url="$(printf '%s' "$RENDER_DEPLOY_HOOK" | tr -d '\r\n')"
+          url="${url#$'\ufeff'}"
           if [ -z "$url" ]; then
             echo "::error::falta el secret RENDER_DEPLOY_HOOK en el repositorio"
             exit 1
@@ -263,6 +266,7 @@ jobs:
             https://api.render.com/deploy/*) ;;
             *)
               echo "::error::el secret no parece un deploy hook de Render (prefijo inesperado)"
+              echo "::error::recibe ${#url} caracteres; empieza por: ${url:0:20}"
               exit 1
               ;;
           esac
