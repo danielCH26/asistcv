@@ -250,10 +250,23 @@ jobs:
         env:
           RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
-          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+          set -euo pipefail
+          # El secret se copia tal cual. Si al guardarlo se coló un salto de
+          # línea (un pipe de PowerShell los añade al final), curl no puede
+          # parsear la URL y falla con "URL rejected". Se limpia antes.
+          url="$(printf '%s' "$RENDER_DEPLOY_HOOK" | tr -d '\r\n')"
+          if [ -z "$url" ]; then
             echo "::error::falta el secret RENDER_DEPLOY_HOOK en el repositorio"
             exit 1
           fi
+          case "$url" in
+            https://api.render.com/deploy/*) ;;
+            *)
+              echo "::error::el secret no parece un deploy hook de Render (prefijo inesperado)"
+              exit 1
+              ;;
+          esac
+          echo "deploy hook recibido: ${#url} caracteres, prefijo ok"
           curl --fail --silent --show-error --location \
-            --request POST "$RENDER_DEPLOY_HOOK"
+            --request POST "$url"
           echo "deploy solicitado a Render"
