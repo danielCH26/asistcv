@@ -405,8 +405,11 @@ imposible ver una cifra en una moneda y que cobren en otra.
 >
 > - `mock` **nunca** es el plan B de un cobro: el checkout "funciona", el
 >   usuario ve una sesión de pago y nadie cobra nada. Por eso queda fuera de
->   la lista de fallback, y el arranque del servicio avisa por log si
->   `BILLING_PROVIDER_ACTIVE=mock` fuera de desarrollo.
+>   la lista de fallback, y fuera de `development`/`test` el checkout lo
+>   **rechaza con 503**: una sesión de pago fingida es el peor fallo posible
+>   en el camino de cobro, porque el usuario cree que pagó. El arranque del
+>   servicio avisa por log si `BILLING_PROVIDER_ACTIVE=mock` fuera de
+>   desarrollo.
 > - Un `provider` explícito en la petición (`POST /v1/billing/checkout` con
 >   `{"provider": "..."}`) es una **instrucción**: si esa pasarela no puede
 >   cobrar, el checkout responde `400` en vez de cobrar con otra en silencio.

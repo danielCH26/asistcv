@@ -129,6 +129,12 @@ class PlanResponse(BaseModel):
 # "funciona", el usuario ve una sesión de pago y nadie cobra nada.
 _FALLBACK_PROVIDER_ORDER = ("wompi", "mercadopago", "stripe", "lemon_squeezy")
 
+# Entornos en los que el proveedor ``mock`` puede atender un checkout. Fuera de
+# ellos, ``mock`` se rechaza: una sesión de pago fingida es el peor fallo
+# posible en el camino de cobro — el usuario ve "Pago aprobado" y el dinero no
+# se mueve nunca.
+_MOCK_ALLOWED_ENVIRONMENTS = ("development", "test")
+
 
 def _resolve_checkout_provider(
     *,
@@ -171,6 +177,13 @@ def _resolve_checkout_provider(
 
     rejections: list[str] = []
     for pid in candidates:
+        # `mock` solo sirve para desarrollo y pruebas. En producción (o en
+        # cualquier entorno que no sea de desarrollo) se rechaza: una sesión
+        # de pago fingida deja al usuario creyendo que pagó.
+        if pid == "mock" and settings.environment not in _MOCK_ALLOWED_ENVIRONMENTS:
+            rejections.append(f"'{pid}' no cobra fuera de desarrollo")
+            continue
+
         try:
             provider = get_billing_provider(pid)
         except ProviderNotConfiguredError:

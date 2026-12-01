@@ -427,6 +427,46 @@ async def test_checkout_503_when_no_configured_provider_can_charge_the_catalogue
     assert response.json()["detail"] == "PAYMENT_PROVIDER_UNCONFIGURED"
 
 
+async def test_checkout_rejects_the_mock_provider_outside_development(
+    async_client, clean_db, billing_user, settings, monkeypatch
+):
+    """`mock` en producción tiene que ser un 503, no una sesión de pago fingida.
+
+    El fallo más caro y más silencioso del billing: el checkout responde 200
+    con una URL de checkout, el usuario "paga" y el dinero no se mueve nunca.
+    """
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "billing_provider_active", "mock")
+    _PROVIDER_CACHE.clear()
+
+    response = await async_client.post(
+        "/v1/billing/checkout",
+        json={"plan_id": "job_seeker_monthly"},
+        headers=_auth_header(billing_user),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "PAYMENT_PROVIDER_UNCONFIGURED"
+
+
+async def test_checkout_keeps_working_with_the_mock_provider_in_development(
+    async_client, clean_db, billing_user, settings, monkeypatch
+):
+    """En desarrollo el mock sigue sirviendo: es para eso que existe."""
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "billing_provider_active", "mock")
+    _PROVIDER_CACHE.clear()
+
+    response = await async_client.post(
+        "/v1/billing/checkout",
+        json={"plan_id": "job_seeker_monthly"},
+        headers=_auth_header(billing_user),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["checkout_url"].startswith("https://checkout.mock/session")
+
+
 async def test_checkout_requires_auth(async_client, clean_db):
     """No token -> 401 (router-level verify_api_key)."""
     response = await async_client.post(
