@@ -60,8 +60,10 @@ from app.core.logging import get_logger
 from app.db.models import CVAdaptation, UserCV
 from app.llm.base import LLMProvider
 from app.services.adaptation_payload import merge_source_identity
+from app.services.adaptation_shape import check_description_shape, repair_from_source
 from app.services.adaptation_validator import validate_adaptation
 from app.services.rls_context import set_rls_user
+from app.services.skill_sanitizer import guarded_skills
 from app.services.tier_limits import increment_usage
 
 logger = get_logger("app.services.adaptation_runner")
@@ -79,10 +81,12 @@ RETRY_SLEEP_SECONDS = 1.0
 # the validator rejects its first attempt. The provider passes the
 # full string to the model — keeping it as a constant avoids drift.
 STRICT_PROMPT_SUFFIX = (
-    " [STRICT MODE] Your previous output failed the honesty validator. "
+    " [STRICT MODE] Your previous output was rejected. "
     "Re-emit ONLY tokens present in the source CV (skills, companies, "
     "job titles, dates) and reuse words from the source descriptions. "
-    "Do NOT invent any new skill, company, or fact."
+    "Do NOT invent any new skill, company, or fact. Keep every bullet "
+    "as a full sentence (verb + object + context) and keep 'skills' as "
+    "short technology names, never as phrases."
 )
 
 # The concrete violations of the previous attempt, handed back to the
@@ -270,12 +274,25 @@ class AdaptationRunner:
     ) -> tuple[dict[str, Any] | None, str | None, str | None]:
         """Run the LLM + validator loop with retries.
 
+        Three gates decide whether an output is usable:
+
+        1. the honesty validator (provenance: no invented words);
+        2. the shape check (completeness: the bullets are still there);
+        3. the skill guard (format: the skills are names, not phrases).
+
+        Gates 1 and 2 trigger a retry with the actual violations fed
+        back to the model. Gate 3 is a filter applied to the accepted
+        output — it never rejects, it only drops the entries that are
+        not shaped like a skill.
+
         Returns ``(adapted_dict, None, None)`` on success, or
         ``(None, error_code, error_message)`` on terminal failure.
         """
         last_error_code: str | None = None
         last_error_message: str | None = None
         last_violations: list[str] = []
+        last_adapted: dict[str, Any] | None = None
+        last_honest = False
 
         for attempt in range(self._max_retries + 1):
             prompt_jd = jd_text
@@ -306,26 +323,129 @@ class AdaptationRunner:
                 return None, last_error_code, last_error_message
 
             adapted_dict = adapted_obj.model_dump()
+            last_adapted = adapted_dict
             validation = validate_adaptation(
                 source, adapted_dict, extra_vocabulary=extra_vocabulary
             )
-            if validation.ok:
-                return adapted_dict, None, None
+            last_honest = validation.ok
+            shape_violations = check_description_shape(source, adapted_dict)
+            violations = [*validation.violations, *shape_violations]
+            if not violations:
+                return self._apply_skill_guard(source, adapted_dict), None, None
 
             logger.warning(
                 "adaptation_validation_failed",
                 owner_user_id=owner_user_id,
                 attempt=attempt,
-                violations=validation.violations[:3],
+                violations=violations[:3],
             )
-            last_error_code = "INVALID_HONESTY"
-            last_error_message = "; ".join(validation.violations[:5])
-            last_violations = list(validation.violations)
+            # A shape failure is not an honesty failure: the words are the
+            # candidate's own, the model just shrank them. The code tells
+            # the user (and the frontend) which of the two happened.
+            last_error_code = (
+                "INVALID_HONESTY" if validation.violations else "INVALID_OUTPUT"
+            )
+            last_error_message = "; ".join(violations[:5])
+            last_violations = violations
             if attempt < self._max_retries:
                 await asyncio.sleep(RETRY_SLEEP_SECONDS)
                 continue
 
+        # Every retry is spent and the output is still unusable. Rebuild
+        # the payload from the source CV: the candidate's own words are
+        # always honest, so the document the user receives is complete and
+        # truthful even when the model could not tailor it.
+        #
+        # The repair only runs when the output was HONEST and merely
+        # degraded (the bullets collapsed into labels). An honesty
+        # violation is a different failure: the model invented
+        # something, and the product contract is to reject that output
+        # instead of quietly shipping a document the model had to be
+        # talked out of. The repair is logged — a silent degradation
+        # would hide the fact that the CV was not adapted to the vacancy.
+        if last_adapted is not None and last_honest:
+            repaired = self._repair_from_source(
+                source, last_adapted, extra_vocabulary
+            )
+            if repaired is not None:
+                logger.warning(
+                    "adaptation_repaired_from_source",
+                    owner_user_id=owner_user_id,
+                    violations=last_violations[:3],
+                )
+                return repaired, None, None
+
         return None, last_error_code, last_error_message
+
+    def _apply_skill_guard(
+        self, source: dict[str, Any], adapted: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Drop the skills that are not shaped like a skill name.
+
+        The honesty validator accepts a skill that CONTAINS a source
+        skill ("Desarrollo de APIs con Python" contains "Python"), so a
+        model can cram the whole CV into HABILIDADES without tripping a
+        single rule. The guard closes that door: the skill must fit
+        INSIDE a source skill and look like a name. When the list turns
+        out not to be a list of skills, the candidate's own skills
+        replace it (see ``guarded_skills``).
+
+        Args:
+            source: The source CV.
+            adapted: The accepted adapted payload. Mutated in place.
+
+        Returns:
+            The same payload with a sanitized ``skills`` list.
+        """
+        source_skills = [
+            skill
+            for skill in (source.get("skills") or [])
+            if isinstance(skill, str) and skill.strip()
+        ]
+        kept, dropped = guarded_skills(adapted.get("skills"), source_skills)
+        if dropped:
+            logger.info(
+                "adaptation_skills_filtered",
+                dropped=dropped[:10],
+                kept=len(kept),
+            )
+        adapted["skills"] = kept
+        return adapted
+
+    def _repair_from_source(
+        self,
+        source: dict[str, Any],
+        adapted: dict[str, Any],
+        extra_vocabulary: str,
+    ) -> dict[str, Any] | None:
+        """Rebuild the payload from the source CV.
+
+        The metadata comes back from the source (it is a verbatim copy by
+        contract) and only the entries whose rewrite lost the substance
+        fall back to the source text. The result is validated again: if
+        it still does not pass, there is nothing left to repair and the
+        adaptation fails.
+
+        Args:
+            source: The source CV.
+            adapted: The last output the model produced.
+            extra_vocabulary: Raw text of the source CV.
+
+        Returns:
+            The repaired payload, or ``None`` when it does not validate.
+        """
+        repaired = repair_from_source(source, adapted)
+        repaired = self._apply_skill_guard(source, repaired)
+        validation = validate_adaptation(
+            source, repaired, extra_vocabulary=extra_vocabulary
+        )
+        if not validation.ok:
+            logger.warning(
+                "adaptation_repair_failed",
+                violations=validation.violations[:3],
+            )
+            return None
+        return repaired
 
     async def _persist_success(
         self,

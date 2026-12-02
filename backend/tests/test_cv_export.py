@@ -715,6 +715,137 @@ class TestAdaptationExportEndpoint:
         assert "Python | FastAPI | PostgreSQL" in text
 
     @pytest.mark.asyncio
+    async def test_export_drops_the_skills_that_are_phrases(
+        self, async_client, clean_db, override_get_session
+    ):
+        """Las filas con HABILIDADES lleno de frases exportan las skills del CV.
+
+        Es el caso que reportó el usuario: el modelo metía frases en
+        "skills" ("Desarrollo de APIs REST con Python") y la sección
+        HABILIDADES salía con un muro de texto en vez de una lista de
+        tecnologías. La exportación aplica el guard de formato, así que
+        el documento sale con las habilidades reales del candidato.
+        """
+        from pypdf import PdfReader
+
+        user = await _create_user(clean_db, "adaptskills@example.com")
+
+        async with clean_db.session_factory() as session:
+            cv = UserCV(
+                owner_user_id=user.id,
+                original_filename="cv.pdf",
+                structured={**STRUCTURED},
+                content_version=1,
+            )
+            session.add(cv)
+            await session.commit()
+            await session.refresh(cv)
+
+            row = CVAdaptation(
+                parent_cv_id=cv.id,
+                owner_user_id=user.id,
+                jd_text_hash="hash",
+                adapted_cv_json={
+                    "full_name": "Ana Torres",
+                    "experience": [],
+                    "skills": [
+                        "Desarrollo de APIs REST con Python",
+                        "Construccion de pipelines de datos en AWS",
+                    ],
+                    "education": [],
+                    "languages": [],
+                },
+                content_version=1,
+                status="completed",
+            )
+            session.add(row)
+            await session.commit()
+            await session.refresh(row)
+            row_id = row.id
+
+        async with _override_current_user(user), _enable_adaptation_flag():
+            response = await async_client.get(
+                f"/v1/adaptations/{row_id}/export?format=pdf"
+            )
+
+        assert response.status_code == 200
+        text = "\n".join(
+            page.extract_text()
+            for page in PdfReader(io.BytesIO(response.content)).pages
+        )
+        assert "Desarrollo de APIs REST" not in text
+        assert "Construccion de pipelines" not in text
+        # Las habilidades del CV fuente salen en su lugar.
+        assert "Python | FastAPI | PostgreSQL" in text
+
+    @pytest.mark.asyncio
+    async def test_export_repairs_a_description_collapsed_into_labels(
+        self, async_client, clean_db, override_get_session
+    ):
+        """Las filas con los bullets reducidos a dos palabras se reparan.
+
+        Es el segundo síntoma que reportó el usuario: el modelo devolvía
+        "Backend engineering" en vez de los bullets del CV. Al exportar
+        se comparan con el CV fuente y, cuando el modelo recortó el
+        contenido, el documento sale con las palabras del candidato.
+        """
+        from pypdf import PdfReader
+
+        user = await _create_user(clean_db, "adaptcollapse@example.com")
+
+        async with clean_db.session_factory() as session:
+            cv = UserCV(
+                owner_user_id=user.id,
+                original_filename="cv.pdf",
+                structured={**STRUCTURED},
+                content_version=1,
+            )
+            session.add(cv)
+            await session.commit()
+            await session.refresh(cv)
+
+            row = CVAdaptation(
+                parent_cv_id=cv.id,
+                owner_user_id=user.id,
+                jd_text_hash="hash",
+                adapted_cv_json={
+                    "full_name": "Ana Torres",
+                    "experience": [
+                        {
+                            "title": "Senior Backend Engineer",
+                            "company": "Nubank",
+                            "dates": "2021 - presente",
+                            "description": "Backend engineering",
+                        }
+                    ],
+                    "skills": ["Python"],
+                    "education": [],
+                    "languages": [],
+                },
+                content_version=1,
+                status="completed",
+            )
+            session.add(row)
+            await session.commit()
+            await session.refresh(row)
+            row_id = row.id
+
+        async with _override_current_user(user), _enable_adaptation_flag():
+            response = await async_client.get(
+                f"/v1/adaptations/{row_id}/export?format=pdf"
+            )
+
+        assert response.status_code == 200
+        text = "\n".join(
+            page.extract_text()
+            for page in PdfReader(io.BytesIO(response.content)).pages
+        )
+        assert "Backend engineering" not in text
+        # Los bullets originales del CV salen en su lugar.
+        assert "Leading a team of 6 engineers" in text
+        assert "Reduced p95 latency 38%" in text
+
+    @pytest.mark.asyncio
     async def test_export_pending_adaptation_is_409(
         self, async_client, clean_db, override_get_session
     ):

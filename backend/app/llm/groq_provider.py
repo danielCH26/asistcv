@@ -148,6 +148,15 @@ Evalúa la calidad del CV y responde solo con JSON válido."""
 # instructions, and is asked to surface JD requirements it cannot
 # satisfy as a `gaps` field (so a successful adaptation makes the
 # honest claim of what the JD asks for vs. what the CV offers).
+#
+# Rules 10 and 11 (adaptation-shape) exist because a small model
+# degrades the output shape even when it stays honest: it "promotes"
+# the experience bullets to skills (so HABILIDADES becomes a wall of
+# phrases) and it shortens every bullet to a two-word label. Both
+# failures pass the honesty validator — the words ARE in the source —
+# so the prompt has to state the shape explicitly, and the runner
+# enforces it afterwards (``app.services.skill_sanitizer`` and the
+# description check in ``app.services.adaptation_runner``).
 CV_ADAPTATION_SYSTEM_PROMPT = """Eres un asistente que adapta CVs a ofertas de trabajo. REGLAS ESTRICTAS:
 1. SOLO puedes usar contenido presente en el CV fuente. NO inventes habilidades, trabajos, fechas, ni logros.
 2. Reescribe los bullets de experiencia para resaltar relevancia al JD. NO agregues experiencia nueva.
@@ -158,6 +167,9 @@ CV_ADAPTATION_SYSTEM_PROMPT = """Eres un asistente que adapta CVs a ofertas de t
 7. Devuelve un campo "gaps": list[str] con habilidades del JD que NO estén en el CV fuente -- vacio si coincide.
 8. "full_name", "title", "company", "dates" y los campos de "education" se COPIAN TEXTUALMENTE del CV fuente. NO los reescribas, no los traduzcas y no los acortes: son datos del CV, no texto publicable, y el validador de honestidad rechaza cualquier cambio.
 9. Lo UNICO que reescribes es "description", y solo con palabras que ya estan en el CV fuente (secciones de experiencia, habilidades y educacion): el validador rechaza cualquier palabra que el CV no tenga. NO inventes empresas, cargos, fechas, cifras ni logros que no esten en el CV fuente. Si el CV no dice una cifra, no escribas ninguna.
+10. "skills" son NOMBRES de tecnologías, metodologías o herramientas ("Python", "FastAPI", "PostgreSQL", "Scrum", "CI/CD"). Máximo 4 palabras por habilidad. Cada habilidad es un NOMBRE, nunca una frase: no escribas verbos, responsabilidades, tareas, adjetivos ni logros ("desarrollo de APIs", "mejore los ingresos", "trabajo en equipo"). NO incluyas cifras. Si el CV fuente no da el nombre exacto de una tecnología, NO lo escribas: deja esa habilidad fuera.
+11. "description" conserva los bullets del CV fuente: un bullet por renglón, separados por saltos de línea, reescritos para la vacante. Cada bullet es una FRASE COMPLETA con verbo, objeto y contexto. NO los reduzcas a dos palabras, NO los conviertas en listas de palabras sueltas y NO dejes el bullet solo con su verbo ("Desarrollo de APIs"). NO inventes bullets que el CV fuente no tenga y NO borres los que sí tiene: si el CV fuente tiene N bullets, devuelve N bullets con el mismo significado.
+12. Si el CV fuente no trae bullets de experiencia, escribe en "description" una o dos frases con lo que la persona hizo en ese puesto, usando solo palabras del CV fuente.
 """
 
 # User prompt template for CV -> JD adaptation.

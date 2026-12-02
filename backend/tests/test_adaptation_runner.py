@@ -1003,3 +1003,146 @@ class TestRepeatAdaptation:
                 select(CVAdaptation).where(CVAdaptation.status == "pending")
             )
             assert result.scalars().all() == []
+
+
+# === Shape and skill guards ===
+
+
+class TestAdaptationRunnerGuards:
+    """The guards that keep the adapted CV shaped like a CV.
+
+    Two failures the honesty validator cannot see, because both keep
+    every word inside the source CV: the model promotes the experience
+    bullets to skills (HABILIDADES ends up holding the whole CV), and
+    the model shortens every bullet to a two-word label.
+    """
+
+    @pytest.mark.asyncio
+    async def test_skills_that_are_phrases_are_dropped(
+        self, clean_db, monkeypatch
+    ) -> None:
+        """A skill that merely CONTAINS a source skill is not a skill.
+
+        The validator accepts it (``"Desarrollo de APIs REST con
+        Python"`` contains ``"Python"``); the shape guard is what drops
+        it, so the exported CV keeps the candidate's own skills.
+        """
+        user, cv = await _seed_owner_and_cv(clean_db)
+        row = await _insert_pending_row(
+            clean_db, owner_user_id=user.id, cv_id=cv.id
+        )
+
+        adapted = _valid_adapted(cv.structured)
+        adapted.skills = list(adapted.skills) + [
+            "Desarrollo de APIs REST con Python"
+        ]
+
+        llm = _FakeLLM()
+        llm.set_responses([adapted])
+
+        async def _noop_increment(session, user_id, resource):  # noqa: ARG001
+            return None
+
+        monkeypatch.setattr(
+            "app.services.adaptation_runner.increment_usage", _noop_increment
+        )
+
+        runner = AdaptationRunner(
+            session_factory=clean_db.session_factory,
+            llm_provider=llm,
+        )
+        await runner.run(row.id)
+
+        async with clean_db.session_factory() as session:
+            await set_rls_user(session, user.id, "job_seeker")
+            updated = await session.get(CVAdaptation, row.id)
+            assert updated is not None
+            assert updated.status == "completed"
+            skills = updated.adapted_cv_json["skills"]
+            assert "Desarrollo de APIs REST con Python" not in skills
+            assert "Python" in skills
+
+    @pytest.mark.asyncio
+    async def test_a_collapsed_description_triggers_a_retry(
+        self, clean_db, monkeypatch
+    ) -> None:
+        """Bullets reduced to two words are rejected and the model is told why."""
+        user, cv = await _seed_owner_and_cv(clean_db)
+        row = await _insert_pending_row(
+            clean_db, owner_user_id=user.id, cv_id=cv.id
+        )
+
+        collapsed = _valid_adapted(cv.structured)
+        collapsed.experience[0].description = "Python services"
+
+        llm = _FakeLLM()
+        llm.set_responses([collapsed, _valid_adapted(cv.structured)])
+
+        async def _noop_increment(session, user_id, resource):  # noqa: ARG001
+            return None
+
+        monkeypatch.setattr(
+            "app.services.adaptation_runner.increment_usage", _noop_increment
+        )
+
+        runner = AdaptationRunner(
+            session_factory=clean_db.session_factory,
+            llm_provider=llm,
+        )
+        await runner.run(row.id)
+
+        assert len(llm.calls) == 2
+        # El reintento lleva el motivo: sin él el modelo repite el error.
+        assert "STRICT MODE" in llm.calls[1]["jd_text"]
+        assert "two words" in llm.calls[1]["jd_text"]
+
+        async with clean_db.session_factory() as session:
+            await set_rls_user(session, user.id, "job_seeker")
+            updated = await session.get(CVAdaptation, row.id)
+            assert updated is not None
+            assert updated.status == "completed"
+
+    @pytest.mark.asyncio
+    async def test_a_collapsed_description_is_repaired_from_the_source(
+        self, clean_db, monkeypatch
+    ) -> None:
+        """Si el modelo no levanta, el documento conserva las palabras del candidato.
+
+        Las palabras del CV fuente son siempre honestas: entregarlas es
+        mejor que entregar una hoja de vida con etiquetas de dos palabras.
+        """
+        user, cv = await _seed_owner_and_cv(clean_db)
+        row = await _insert_pending_row(
+            clean_db, owner_user_id=user.id, cv_id=cv.id
+        )
+
+        collapsed = _valid_adapted(cv.structured)
+        collapsed.experience[0].description = "Python services"
+
+        llm = _FakeLLM()
+        llm.set_responses([collapsed, collapsed, collapsed])
+
+        async def _noop_increment(session, user_id, resource):  # noqa: ARG001
+            return None
+
+        monkeypatch.setattr(
+            "app.services.adaptation_runner.increment_usage", _noop_increment
+        )
+
+        runner = AdaptationRunner(
+            session_factory=clean_db.session_factory,
+            llm_provider=llm,
+        )
+        await runner.run(row.id)
+
+        assert len(llm.calls) == 3
+
+        async with clean_db.session_factory() as session:
+            await set_rls_user(session, user.id, "job_seeker")
+            updated = await session.get(CVAdaptation, row.id)
+            assert updated is not None
+            assert updated.status == "completed"
+            assert (
+                updated.adapted_cv_json["experience"][0]["description"]
+                == cv.structured["experience"][0]["description"]
+            )

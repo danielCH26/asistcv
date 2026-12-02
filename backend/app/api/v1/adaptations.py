@@ -76,11 +76,13 @@ from app.services.adaptation_cache import (
 )
 from app.services.adaptation_payload import merge_source_identity
 from app.services.adaptation_runner import AdaptationRunner
+from app.services.adaptation_shape import repair_from_source
 from app.services.cv_export import (
     MEDIA_TYPES,
     build_filename,
     render,
 )
+from app.services.skill_sanitizer import guarded_skills
 from app.services.tier_limits import check_limit
 
 logger = get_logger("app.api.adaptations")
@@ -153,14 +155,17 @@ class AdaptationAcceptedResponse(BaseModel):
     status: str
 
 
-def _row_to_detail(row: CVAdaptation) -> AdaptationDetail:
+def _row_to_detail(
+    row: CVAdaptation, adapted_cv: dict[str, Any] | None = None
+) -> AdaptationDetail:
     """Convert a ``CVAdaptation`` ORM row to the API detail payload.
 
     ``adapted_cv`` is omitted (null) when the row is pending or failed;
-    completed rows expose the validated payload.
+    completed rows expose the validated payload. ``adapted_cv`` can be
+    passed in to serve a healed payload (see :func:`_heal_payload`)
+    without touching the stored JSON.
     """
-    adapted_cv: dict[str, Any] | None = None
-    if row.status == "completed":
+    if adapted_cv is None and row.status == "completed":
         adapted_cv = row.adapted_cv_json
     return AdaptationDetail(
         id=row.id,
@@ -206,6 +211,56 @@ async def _resolve_cv_for_user(
         )
     )
     return result.scalar_one_or_none()
+
+
+def _heal_payload(
+    source: dict[str, Any] | None, payload: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Return the adapted payload with the identity and the skills healed.
+
+    Two heals, applied on the way out (they also cover the rows
+    persisted before the guards existed):
+
+    * the identity merge — name, contact line and PERFIL PROFESIONAL
+      come from the source CV, never from the model;
+    * the skill guard — the rows whose ``skills`` list the model filled
+      with phrases ("Desarrollo de APIs con Python") are cleaned here,
+      so the user sees (and exports) the candidate's own skills instead
+      of the model's noise.
+
+    The stored JSON is never mutated: the healed copy is what gets
+    returned and rendered.
+
+    Args:
+        source: The source CV structured payload (``None`` when the CV
+            was deleted).
+        payload: The stored adapted payload.
+
+    Returns:
+        The healed payload.
+    """
+    healed = merge_source_identity(source, dict(payload or {}))
+    if source:
+        # Las filas adaptadas por un modelo que reducia los bullets a
+        # etiquetas de dos palabras se reparan contra el texto fuente:
+        # las palabras del candidato son siempre honestas.
+        healed = repair_from_source(source, healed)
+    source_skills = [
+        skill
+        for skill in ((source or {}).get("skills") or [])
+        if isinstance(skill, str) and skill.strip()
+    ]
+    skills, dropped = guarded_skills(healed.get("skills"), source_skills)
+    if dropped:
+        logger.info(
+            "adaptation_skills_filtered",
+            dropped=dropped[:10],
+            kept=len(skills),
+        )
+    # An empty list would delete the HABILIDADES section; the candidate's
+    # own skills are the honest floor.
+    healed["skills"] = skills or list(source_skills)
+    return healed
 
 
 async def _find_inflight(
@@ -319,7 +374,9 @@ async def create_adaptation(
         # Cached rows are by definition completed; surface the full
         # detail payload so the client can render immediately.
         response.status_code = status.HTTP_200_OK
-        return _row_to_detail(cached)
+        return _row_to_detail(
+            cached, _heal_payload(cv.structured, cached.adapted_cv_json)
+        )
 
     # Create the pending row. The JD text is stored as raw UTF-8 bytes
     # in ``jd_text`` — plaintext, consistent with the rest of the schema
@@ -499,7 +556,19 @@ async def get_adaptation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="NOT_FOUND",
         )
-    return _row_to_detail(row)
+    if row.status != "completed" or not row.adapted_cv_json:
+        return _row_to_detail(row)
+
+    source_cv = (
+        await _resolve_cv_for_user(db, row.parent_cv_id, current_user.id)
+        if row.parent_cv_id is not None
+        else None
+    )
+    payload = _heal_payload(
+        source_cv.structured if source_cv is not None else None,
+        row.adapted_cv_json,
+    )
+    return _row_to_detail(row, payload)
 
 
 @router.get("/{adaptation_id}/export")
@@ -548,14 +617,15 @@ async def export_adaptation(
     # summary (the AdaptedCV contract did not include them), so their
     # exported document opened without the Harvard header block. The
     # source CV still holds that identity: merging here heals the old
-    # rows at export time. Shallow copy: the ORM JSON attribute must
-    # not be mutated in place (a dirty attribute would write on flush).
+    # rows at export time. The same pass applies the skill guard, so a
+    # row whose HABILIDADES section the model filled with phrases
+    # exports the candidate's own skills.
     source_cv = (
         await _resolve_cv_for_user(db, row.parent_cv_id, current_user.id)
         if row.parent_cv_id is not None
         else None
     )
-    payload = merge_source_identity(
+    payload = _heal_payload(
         source_cv.structured if source_cv is not None else None,
         dict(payload),
     )

@@ -168,7 +168,7 @@ def _first_str(entry: dict[str, Any], keys: tuple[str, ...]) -> str:
     return ""
 
 
-def _split_bullets(text: str) -> list[str]:
+def split_bullets(text: str) -> list[str]:
     """Split a description blob into bullet lines.
 
     Handles the two shapes a description can arrive in: a newline
@@ -193,7 +193,7 @@ def _build_experience(raw: Any) -> list[CVEntry]:
         if not isinstance(item, dict):
             text = str(item).strip()
             if text:
-                entries.append(CVEntry(bullets=_split_bullets(text)))
+                entries.append(CVEntry(bullets=split_bullets(text)))
             continue
         title = _first_str(item, _TITLE_KEYS)
         company = _first_str(item, _META_KEYS)
@@ -203,9 +203,9 @@ def _build_experience(raw: Any) -> list[CVEntry]:
         if isinstance(description, list):
             bullets = [str(d).strip() for d in description if str(d).strip()]
         elif isinstance(description, str):
-            bullets = _split_bullets(description)
+            bullets = split_bullets(description)
         elif isinstance(description, dict):
-            bullets = _split_bullets(str(description.get("text") or ""))
+            bullets = split_bullets(str(description.get("text") or ""))
 
         details = []
         if not title and not company and not dates:
@@ -286,7 +286,7 @@ def _build_bulleted(raw: Any) -> list[CVEntry]:
             title = _first_str(item, _TITLE_KEYS)
             company = _first_str(item, _META_KEYS)
             description = item.get("description")
-            bullets = _split_bullets(description) if isinstance(description, str) else []
+            bullets = split_bullets(description) if isinstance(description, str) else []
             entries.append(CVEntry(title=title, company=company, bullets=bullets))
         else:
             text = str(item).strip()
