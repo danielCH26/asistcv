@@ -114,24 +114,43 @@ describe('CvChat.svelte', () => {
 	it('error del backend muestra la alerta y no aplica nada', async () => {
 		const { ApiError } = await import('$api/types');
 		mockedNext.mockRejectedValueOnce(new ApiError('llm', 502, '', 'CHAT_LLM_ERROR'));
-		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+		const errorListener = vi.fn();
+		const { component } = render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+		component.$on('error', errorListener);
 
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toMatch(/asistente no pudo responder/i);
 		expect(mockedApply).not.toHaveBeenCalled();
+		// El padre se entera del fallo: es lo que habilita la salida
+		// "continuar sin completar" en la página de adaptación.
+		await waitFor(() => expect(errorListener).toHaveBeenCalledTimes(1));
 	});
 
-	it('omitir cierra sin llamar a apply', async () => {
+	it('el chat es obligatorio: no ofrece salida antes de terminar', async () => {
 		mockedNext.mockResolvedValueOnce(FIRST_TURN);
-		const closeListener = vi.fn();
-		const { component } = render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
-		component.$on('close', closeListener);
+		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
 
 		await waitFor(() => expect(screen.getByText('¿En qué ciudad vives?')).toBeTruthy());
 
-		await fireEvent.click(screen.getByRole('button', { name: /adaptar sin completar/i }));
-
-		expect(closeListener).toHaveBeenCalledTimes(1);
+		// Sin botón de salto: antes de adaptar hay que pasar por aquí.
+		expect(screen.queryByRole('button', { name: /adaptar sin completar/i })).toBeNull();
+		expect(screen.queryByRole('button', { name: /omitir|continuar/i })).toBeNull();
 		expect(mockedApply).not.toHaveBeenCalled();
+	});
+
+	it('el reintento vuelve a pedir el turno al asistente', async () => {
+		const { ApiError } = await import('$api/types');
+		mockedNext
+			.mockRejectedValueOnce(new ApiError('llm', 502, '', 'CHAT_LLM_ERROR'))
+			.mockResolvedValueOnce(FIRST_TURN);
+		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+
+		const retry = await screen.findByRole('button', { name: /reintentar/i });
+		await fireEvent.click(retry);
+
+		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(2));
+		await waitFor(() =>
+			expect(screen.getByText('¿En qué ciudad vives?')).toBeTruthy()
+		);
 	});
 });

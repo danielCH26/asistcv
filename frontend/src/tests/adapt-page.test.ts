@@ -13,7 +13,9 @@ vi.mock('$stores/adaptation', () => ({
 
 vi.mock('$api/client', () => ({
 	apiClient: {
-		listCvs: vi.fn()
+		listCvs: vi.fn(),
+		cvChatNext: vi.fn(),
+		cvChatApply: vi.fn()
 	}
 }));
 
@@ -38,6 +40,8 @@ const mockedListCvs = vi.mocked(apiClient.listCvs);
 const mockedCreate = vi.mocked(adaptationStore.createAdaptation);
 const mockedListAdapters = vi.mocked(adaptationStore.listAdaptationsForCv);
 const mockedReset = vi.mocked(adaptationStore.reset);
+const mockedChatNext = vi.mocked(apiClient.cvChatNext);
+const mockedChatApply = vi.mocked(apiClient.cvChatApply);
 
 // Helper: set adaptationStore subscription to return the given state.
 function setAdaptationState(
@@ -71,6 +75,19 @@ beforeEach(() => {
 	mockedCreate.mockResolvedValue(null);
 	mockedListAdapters.mockResolvedValue([]);
 	mockedReset.mockImplementation(() => {});
+	// El asistente pregunta y espera: el flujo sigue bloqueado hasta que
+	// el chat termine.
+	mockedChatNext.mockResolvedValue({
+		reply: 'Gracias.',
+		question: '¿En qué ciudad vives?',
+		done: false,
+		extracted: {}
+	});
+	mockedChatApply.mockResolvedValue({
+		structured: {} as import('$api/types').CVStructuredData,
+		applied: 0,
+		skipped: 0
+	});
 	setAdaptationState({ status: 'idle' });
 });
 
@@ -128,7 +145,7 @@ describe('adapt page — selector de CVs', () => {
 		expect((btn as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('el botón submit se habilita cuando hay CV seleccionado y JD >= 50 chars', async () => {
+	it('el botón submit sigue deshabilitado con CV y JD mientras el asistente no termine', async () => {
 		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
 		mockedListAdapters.mockResolvedValue([]);
 
@@ -141,7 +158,71 @@ describe('adapt page — selector de CVs', () => {
 		await fireEvent.input(textarea, { target: { value: 'x'.repeat(60) } });
 
 		const btn = (await screen.findByRole('button', { name: /adaptar mi cv/i })) as HTMLButtonElement;
-		expect(btn.disabled).toBe(false);
+		// El asistente es un paso obligatorio: con CV y JD alcanza, la
+		// adaptación sigue bloqueada.
+		expect(btn.disabled).toBe(true);
+	});
+});
+
+describe('adapt page — asistente obligatorio', () => {
+	it('abre el asistente al elegir CV y no ofrece salida', async () => {
+		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
+		mockedListAdapters.mockResolvedValue([]);
+
+		render(AdaptPage);
+
+		const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+		await fireEvent.change(select, { target: { value: '7' } });
+
+		// Se abre solo: es un paso del flujo, no una opción.
+		expect(await screen.findByText(/paso 1 de 2/i)).toBeTruthy();
+		await waitFor(() => expect(mockedChatNext).toHaveBeenCalledTimes(1));
+		expect(screen.queryByRole('button', { name: /adaptar sin completar/i })).toBeNull();
+	});
+
+	it('habilita la adaptación cuando el asistente termina', async () => {
+		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
+		mockedListAdapters.mockResolvedValue([]);
+		mockedChatNext.mockResolvedValue({
+			reply: 'Listo.',
+			question: '',
+			done: true,
+			extracted: {}
+		});
+
+		render(AdaptPage);
+
+		const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+		await fireEvent.change(select, { target: { value: '7' } });
+
+		const textarea = await screen.findByPlaceholderText(/pega aquí la descripción/i);
+		await fireEvent.input(textarea, { target: { value: 'x'.repeat(60) } });
+
+		const btn = (await screen.findByRole('button', { name: /adaptar mi cv/i })) as HTMLButtonElement;
+		await waitFor(() => expect(btn.disabled).toBe(false));
+		expect(mockedChatApply).toHaveBeenCalledTimes(1);
+	});
+
+	it('si el asistente falla, deja continuar sin completar', async () => {
+		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
+		mockedListAdapters.mockResolvedValue([]);
+		mockedChatNext.mockRejectedValue(new Error('boom'));
+
+		render(AdaptPage);
+
+		const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+		await fireEvent.change(select, { target: { value: '7' } });
+
+		const textarea = await screen.findByPlaceholderText(/pega aquí la descripción/i);
+		await fireEvent.input(textarea, { target: { value: 'x'.repeat(60) } });
+
+		const btn = (await screen.findByRole('button', { name: /adaptar mi cv/i })) as HTMLButtonElement;
+		expect(btn.disabled).toBe(true);
+
+		const bypass = await screen.findByRole('button', { name: /continuar sin completar/i });
+		await fireEvent.click(bypass);
+
+		await waitFor(() => expect(btn.disabled).toBe(false));
 	});
 });
 
@@ -150,6 +231,12 @@ describe('adapt page — submit', () => {
 		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
 		mockedListAdapters.mockResolvedValue([]);
 		mockedCreate.mockResolvedValue(null);
+		mockedChatNext.mockResolvedValue({
+			reply: 'Listo.',
+			question: '',
+			done: true,
+			extracted: {}
+		});
 
 		render(AdaptPage);
 
@@ -160,6 +247,7 @@ describe('adapt page — submit', () => {
 		await fireEvent.input(textarea, { target: { value: 'x'.repeat(60) } });
 
 		const btn = await screen.findByRole('button', { name: /adaptar mi cv/i });
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
 		await fireEvent.click(btn);
 
 		await waitFor(() =>

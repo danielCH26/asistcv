@@ -8,7 +8,7 @@
 	export let jdText: string = '';
 	export let locale: 'es' | 'en' = 'es';
 
-	const dispatch = createEventDispatcher<{ done: { applied: number }; close: void }>();
+	const dispatch = createEventDispatcher<{ done: { applied: number }; error: void }>();
 
 	type UiMessage = ChatMessage & { id: number };
 
@@ -17,6 +17,8 @@
 	let draft = '';
 	let sending = false;
 	let error = '';
+	/** Qué paso falló, para ofrecer el reintento correcto. */
+	let failedStep: 'turn' | 'apply' | null = null;
 	let patch: CvChatPatch = {};
 	let applied: number | null = null;
 
@@ -45,6 +47,7 @@
 	async function turn(): Promise<void> {
 		sending = true;
 		error = '';
+		failedStep = null;
 		try {
 			const res = await apiClient.cvChatNext(cvId, {
 				jd_text: jdText,
@@ -57,6 +60,8 @@
 			if (res.done) await finish();
 		} catch {
 			error = $_('adapt.chat.error');
+			failedStep = 'turn';
+			dispatch('error');
 		} finally {
 			sending = false;
 		}
@@ -66,15 +71,24 @@
 		try {
 			const res = await apiClient.cvChatApply(cvId, { patch });
 			applied = res.applied;
+			failedStep = null;
 			dispatch('done', { applied: res.applied });
 		} catch {
 			error = $_('adapt.chat.applyError');
+			failedStep = 'apply';
+			dispatch('error');
 		}
 	}
 
-	async function retryApply(): Promise<void> {
+	async function retry(): Promise<void> {
+		const step = failedStep;
 		error = '';
-		await finish();
+		failedStep = null;
+		if (step === 'apply') {
+			await finish();
+		} else {
+			await turn();
+		}
 	}
 
 	function send(): void {
@@ -93,9 +107,6 @@
 <article class="cvchat" aria-label={$_('adapt.chat.title')}>
 	<header class="cvchat__header">
 		<h3 class="cvchat__title">{$_('adapt.chat.title')}</h3>
-		<button type="button" class="cvchat__skip" on:click={() => dispatch('close')}>
-			{$_('adapt.chat.skip')}
-		</button>
 	</header>
 
 	{#if applied !== null}
@@ -109,8 +120,8 @@
 	{#if error}
 		<p class="cvchat__error" role="alert">
 			{error}
-			{#if done && applied === null}
-				<button type="button" class="cvchat__retry" on:click={retryApply}>
+			{#if failedStep !== null}
+				<button type="button" class="cvchat__retry" on:click={retry}>
 					{$_('adapt.chat.retry')}
 				</button>
 			{/if}
@@ -172,26 +183,6 @@
 		margin: 0;
 		font-size: var(--text-md);
 		color: var(--color-ink-strong);
-	}
-
-	.cvchat__skip {
-		padding: var(--space-1) var(--space-3);
-		border: var(--border-width) dashed var(--color-line-strong);
-		border-radius: var(--radius-control);
-		background: transparent;
-		color: var(--color-ink-muted);
-		font-size: var(--text-sm);
-		cursor: pointer;
-	}
-
-	.cvchat__skip:hover {
-		color: var(--color-ink-strong);
-		border-color: var(--color-ink-muted);
-	}
-
-	.cvchat__skip:focus-visible {
-		box-shadow: var(--clay-focus-ring);
-		outline: none;
 	}
 
 	.cvchat__done {

@@ -22,6 +22,7 @@
 
 	let chatOpen = false;
 	let chatDone = false;
+	let chatFailed = false;
 	let chatApplied: number | null = null;
 
 	$: activeCv = cvs.find((cv) => cv.id === selectedCvId) ?? null;
@@ -33,7 +34,35 @@
 
 	function handleChatDone(event: CustomEvent<{ applied: number }>): void {
 		chatDone = true;
+		chatFailed = false;
 		chatApplied = event.detail.applied;
+	}
+
+	function handleChatError(): void {
+		chatFailed = true;
+	}
+
+	/**
+	 * Salida del paso obligatorio: solo cuando el asistente falla (no
+	 * responde o no puede guardar), el usuario puede seguir con su CV
+	 * tal como está. Nunca es la vía normal.
+	 */
+	function bypassChat(): void {
+		chatDone = true;
+		chatFailed = false;
+	}
+
+	// El asistente es un paso obligatorio del flujo: al elegir CV se abre
+	// solo y la adaptación queda bloqueada hasta que termine. Cambiar de
+	// CV reinicia la conversación (el bloque `{#key}` remonta el
+	// componente y el chat arranca de cero con el CV nuevo).
+	let chatCvId: number | null = null;
+	$: if (selectedCvId !== null && selectedCvId !== chatCvId) {
+		chatCvId = selectedCvId;
+		chatOpen = true;
+		chatDone = false;
+		chatFailed = false;
+		chatApplied = null;
 	}
 
 	onMount(async () => {
@@ -65,6 +94,8 @@
 				return $_('adapt.errors.LLM_ERROR');
 			case 'INVALID_HONESTY':
 				return $_('adapt.errors.INVALID_HONESTY');
+			case 'INVALID_OUTPUT':
+				return $_('adapt.errors.INVALID_OUTPUT');
 			case 'PLAN_LIMIT_REACHED':
 				return $_('adapt.errors.PLAN_LIMIT_REACHED');
 			case 'NO_CV_FOUND':
@@ -147,34 +178,42 @@
 			disabled={$adaptationStore.status === 'pending'}
 		/>
 
-		{#if selectedCvId !== null && !chatOpen}
-			<!-- El asistente es opcional: la adaptación funciona sin él. -->
-			<div class="adapt__chat-intro">
-				<button type="button" class="adapt__chat-cta" on:click={() => (chatOpen = true)}>
-					{$_('adapt.chat.cta')}
-				</button>
-				<p class="adapt__chat-hint">{$_('adapt.chat.hint')}</p>
+		{#if selectedCvId !== null}
+			<div class="adapt__chat-step">
+				<p class="adapt__chat-step-title">{$_('adapt.chat.step')}</p>
+				<p class="adapt__chat-required">{$_('adapt.chat.required')}</p>
 			</div>
 		{/if}
 
 		{#if selectedCvId !== null && chatOpen}
-			<CvChat
-				cvId={selectedCvId}
-				jdText={adaptJdText}
-				locale={chatLocale}
-				on:done={handleChatDone}
-				on:close={() => (chatOpen = false)}
-			/>
+			{#key selectedCvId}
+				<CvChat
+					cvId={selectedCvId}
+					jdText={adaptJdText}
+					locale={chatLocale}
+					on:done={handleChatDone}
+					on:error={handleChatError}
+				/>
+			{/key}
 		{/if}
 
 		{#if chatDone && chatApplied !== null && chatApplied > 0}
 			<p class="adapt__chat-updated" role="status">{$_('adapt.chat.updated')}</p>
 		{/if}
 
+		{#if chatFailed}
+			<div class="adapt__chat-bypass" role="alert">
+				<p>{$_('adapt.chat.bypassHint')}</p>
+				<button type="button" class="adapt__chat-bypass-btn" on:click={bypassChat}>
+					{$_('adapt.chat.bypass')}
+				</button>
+			</div>
+		{/if}
+
 		<button
 			type="button"
 			class="adapt__cta"
-			disabled={$adaptationStore.status === 'pending' || selectedCvId === null || adaptJdText.trim().length < 50}
+			disabled={$adaptationStore.status === 'pending' || selectedCvId === null || adaptJdText.trim().length < 50 || !chatDone}
 			on:click={runAdapt}
 		>
 			{$adaptationStore.status === 'pending' ? $_('adapt.status.pending') : $_('adapt.cta.submit')}
@@ -357,42 +396,65 @@
 		cursor: not-allowed;
 	}
 
-	/* Asistente de completado: la invitación es un control secundario
-	   (dashed) porque la tarea principal sigue siendo adaptar. */
-	.adapt__chat-intro {
+	/* Asistente de completado: es un paso obligatorio del flujo, así que
+	   se anuncia como tal (no como una opción secundaria). */
+	.adapt__chat-step {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
-	}
-
-	.adapt__chat-cta {
-		align-self: flex-start;
-		padding: var(--space-2) var(--space-4);
-		border: var(--border-width) dashed var(--color-line-strong);
+		padding: var(--space-3) var(--space-4);
+		border: var(--border-width) solid var(--color-line);
 		border-radius: var(--radius-card);
-		background: var(--clay-fill);
-		color: var(--color-ink);
-		font-weight: 600;
-		cursor: pointer;
-		box-shadow: var(--clay-raised);
-		transition: box-shadow var(--duration-fast) var(--ease-standard);
+		background: var(--color-surface);
 	}
 
-	.adapt__chat-cta:hover {
-		box-shadow: var(--clay-lifted);
-		border-color: var(--color-action);
+	.adapt__chat-step-title {
+		margin: 0;
 		color: var(--color-ink-strong);
+		font-weight: 600;
+		font-size: var(--text-sm);
 	}
 
-	.adapt__chat-cta:focus-visible {
-		box-shadow: var(--clay-focus-ring), var(--clay-raised);
-		outline: none;
-	}
-
-	.adapt__chat-hint {
+	.adapt__chat-required {
 		margin: 0;
 		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
+	}
+
+	.adapt__chat-bypass {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-2);
+		padding: var(--space-3) var(--space-4);
+		border: var(--border-width) solid var(--color-danger);
+		border-radius: var(--radius-card);
+		background: var(--color-surface);
+	}
+
+	.adapt__chat-bypass p {
+		margin: 0;
+		color: var(--color-ink);
+		font-size: var(--text-sm);
+	}
+
+	.adapt__chat-bypass-btn {
+		padding: var(--space-2) var(--space-4);
+		border: none;
+		border-radius: var(--radius-card);
+		background: var(--color-action);
+		color: var(--color-on-action);
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.adapt__chat-bypass-btn:hover {
+		background: var(--color-accent-hover);
+	}
+
+	.adapt__chat-bypass-btn:focus-visible {
+		box-shadow: var(--clay-focus-ring);
+		outline: none;
 	}
 
 	.adapt__chat-updated {

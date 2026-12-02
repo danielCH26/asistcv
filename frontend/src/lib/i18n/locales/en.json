@@ -322,20 +322,21 @@
       "jdPlaceholder": "Paste the full job description here…"
     },
     "chat": {
-      "cta": "Complete my CV with the assistant",
-      "hint": "It asks a few questions to fill what your CV is missing for this job: contact details, profile, measurable achievements and the role's skills. It only adds what you confirm.",
+      "step": "Step 1 of 2: complete your CV",
+      "required": "Answer the assistant's questions before adapting. Only what you confirm is added to your CV: contact details, profile, measurable achievements and the role's skills.",
       "title": "CV assistant",
       "inputLabel": "Your answer",
       "placeholder": "Type your answer…",
       "send": "Send",
-      "skip": "Adapt without completing",
       "starting": "Preparing questions…",
       "error": "The assistant could not reply. Please retry.",
       "applyError": "Could not save to your CV. Please retry.",
       "retry": "Retry",
       "doneMany": "Done: we updated your CV with {count} new details.",
       "doneNone": "Your CV was already complete. You can adapt right away.",
-      "updated": "Your CV was updated with what you confirmed in the chat."
+      "updated": "Your CV was updated with what you confirmed in the chat.",
+      "bypass": "Continue without completing",
+      "bypassHint": "The assistant is not replying. You can continue with your CV as it is."
     },
     "status": {
       "pending": "Adapting your CV…",
@@ -346,6 +347,7 @@
     "errors": {
       "LLM_ERROR": "The model had an error while adapting your CV. Please retry.",
       "INVALID_HONESTY": "The adaptation did not pass the honesty check: the model used words or facts that are not in your CV. Retry or review the CV you uploaded.",
+      "INVALID_OUTPUT": "The adaptation came out incomplete: the model reduced your achievements to phrases that are too short. Retry or review the CV you uploaded.",
       "PLAN_LIMIT_REACHED": "You reached your plan's adaptation limit this month.",
       "NO_CV_FOUND": "The selected CV was not found.",
       "FEATURE_DISABLED": "The adaptation feature is temporarily disabled.",
