@@ -94,6 +94,66 @@ class TestDetectGaps:
         assert "summary" in kinds
 
 
+class TestDetectGapsWithKnownExtraction:
+    """What the chat already confirmed is not a gap anymore.
+
+    The chat writes the CV only at the END of the interview, so the
+    detector sees the same missing fields turn after turn. The chat
+    therefore sends what it already extracted, and the detector subtracts
+    it: without this the agent keeps asking for the city the user
+    already gave.
+    """
+
+    def test_confirmed_fields_leave_the_contact_gap(self):
+        known = {
+            "email": "ana@example.com",
+            "phone": "+57 300 000 0000",
+            "location": "Bogota",
+        }
+        report = detect_gaps(STRUCTURED, known)
+        kinds = [gap.kind for gap in report.gaps]
+        assert "contact" not in kinds
+
+    def test_only_the_still_missing_contact_fields_are_asked(self):
+        report = detect_gaps(STRUCTURED, {"email": "ana@example.com"})
+        contact = next(gap for gap in report.gaps if gap.kind == "contact")
+        assert "email" not in contact.detail
+        assert "teléfono" in contact.detail
+        assert "ciudad" in contact.detail
+
+    def test_a_confirmed_summary_is_not_asked_again(self):
+        report = detect_gaps(STRUCTURED, {"summary": "Ingeniera de datos."})
+        kinds = [gap.kind for gap in report.gaps]
+        assert "summary" not in kinds
+
+    def test_skills_confirmed_in_the_chat_count_towards_the_minimum(self):
+        report = detect_gaps(STRUCTURED, {"skills_add": ["Power BI"]})
+        kinds = [gap.kind for gap in report.gaps]
+        # El CV trae Python y SQL; con Power BI ya son tres.
+        assert "skills" not in kinds
+
+    def test_an_achievement_already_declared_covers_its_entry(self):
+        known = {
+            "experience_notes": [
+                {
+                    "entry": "Data Analyst",
+                    "bullet": "Reduced the billing cycle 40%",
+                }
+            ]
+        }
+        report = detect_gaps(STRUCTURED, known)
+        assert report.entries_needing_achievements == []
+        kinds = [gap.kind for gap in report.gaps]
+        assert "experience_achievements" not in kinds
+
+    def test_without_the_extraction_the_gap_is_still_there(self):
+        report = detect_gaps(STRUCTURED, {})
+        kinds = [gap.kind for gap in report.gaps]
+        assert "contact" in kinds
+        assert "summary" in kinds
+        assert "experience_achievements" in kinds
+
+
 # === Patch ===
 
 
@@ -161,6 +221,175 @@ class TestApplyPatch:
         ]
         assert applied == 0
         assert skipped == 1
+
+    def test_a_repeated_bullet_is_not_written_twice(self):
+        """El mismo logro no puede quedar dos veces en la hoja de vida."""
+        base = {
+            **STRUCTURED,
+            "experience": [
+                {
+                    **STRUCTURED["experience"][0],
+                    "description": "Reduje el tiempo de cierre 40% automatizando la conciliacion",
+                }
+            ],
+        }
+        data, applied, skipped = apply_patch(
+            base,
+            {
+                "experience_notes": [
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": "Reduje el tiempo de cierre 40% automatizando la conciliacion",
+                    },
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": "Reduje el tiempo de cierre 40%",
+                    },
+                ]
+            },
+        )
+        description = data["experience"][0]["description"]
+        assert description.count("Reduje el tiempo de cierre 40%") == 1
+        assert applied == 0
+        assert skipped == 2
+
+    def test_two_different_achievements_with_the_same_number_are_kept(self):
+        """Compartir una cifra NO es repetir un logro: nada real se descarta."""
+        data, applied, skipped = apply_patch(
+            STRUCTURED,
+            {
+                "experience_notes": [
+                    {"entry": "Data Analyst", "bullet": "Reduje el tiempo de cierre 40%"},
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": "Aumente 40% los usuarios activos",
+                    },
+                ]
+            },
+        )
+        description = data["experience"][0]["description"]
+        assert "Reduje el tiempo de cierre 40%" in description
+        assert "Aumente 40% los usuarios activos" in description
+        assert applied == 2
+        assert skipped == 0
+
+    def test_an_enriched_bullet_replaces_the_shorter_one(self):
+        """El mismo logro, ya con cifras, NO puede quedar dos veces."""
+        base = {
+            **STRUCTURED,
+            "experience": [
+                {
+                    **STRUCTURED["experience"][0],
+                    "description": "Reduje el tiempo de consolidacion de reportes",
+                }
+            ],
+        }
+        data, applied, skipped = apply_patch(
+            base,
+            {
+                "experience_notes": [
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": (
+                            "Reduje el tiempo de consolidacion de reportes de "
+                            "2 dias a 20 minutos automatizando el proceso"
+                        ),
+                    }
+                ]
+            },
+        )
+        description = data["experience"][0]["description"]
+        # Una sola linea, con la version completa (la corta queda absorbida).
+        assert description.count("Reduje el tiempo de consolidacion") == 1
+        assert "20 minutos" in description
+        assert applied == 1
+        assert skipped == 0
+
+    def test_an_enriched_bullet_with_other_words_replaces_the_old_one(self):
+        """El mismo logro redactado de otra forma tampoco puede quedar dos veces."""
+        base = {
+            **STRUCTURED,
+            "experience": [
+                {
+                    **STRUCTURED["experience"][0],
+                    "description": "Redujo el tiempo de consolidacion de reportes",
+                }
+            ],
+        }
+        data, applied, skipped = apply_patch(
+            base,
+            {
+                "experience_notes": [
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": (
+                            "Reduje el tiempo de consolidacion de reportes de "
+                            "2 dias a 20 minutos al automatizar el proceso"
+                        ),
+                    }
+                ]
+            },
+        )
+        description = data["experience"][0]["description"]
+        assert description.count("consolidacion de reportes") == 1
+        assert "20 minutos" in description
+        assert applied == 1
+        assert skipped == 0
+
+    def test_a_shorter_bullet_does_not_replace_the_existing_one(self):
+        """Un bullet que dice menos no puede borrar lo que ya estaba."""
+        base = {
+            **STRUCTURED,
+            "experience": [
+                {
+                    **STRUCTURED["experience"][0],
+                    "description": "Redujo el tiempo de consolidacion de reportes",
+                }
+            ],
+        }
+        data, applied, skipped = apply_patch(
+            base,
+            {
+                "experience_notes": [
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": "Redujo el tiempo de consolidacion",
+                    }
+                ]
+            },
+        )
+        description = data["experience"][0]["description"]
+        assert "Redujo el tiempo de consolidacion de reportes" in description
+        assert applied == 0
+        assert skipped == 1
+
+    def test_a_different_achievement_with_overlapping_words_is_kept(self):
+        """Dos logros distintos NO se fusionan: se perdería un dato del usuario."""
+        base = {
+            **STRUCTURED,
+            "experience": [
+                {
+                    **STRUCTURED["experience"][0],
+                    "description": "Redujo el tiempo de consolidacion de reportes",
+                }
+            ],
+        }
+        data, applied, skipped = apply_patch(
+            base,
+            {
+                "experience_notes": [
+                    {
+                        "entry": "Data Analyst",
+                        "bullet": "Reduje el costo de la consolidacion de reportes en 30%",
+                    }
+                ]
+            },
+        )
+        description = data["experience"][0]["description"]
+        assert "Redujo el tiempo de consolidacion de reportes" in description
+        assert "Reduje el costo de la consolidacion de reportes en 30%" in description
+        assert applied == 1
+        assert skipped == 0
 
     def test_an_empty_patch_changes_nothing(self):
         original = dict(STRUCTURED)
@@ -280,6 +509,9 @@ class TestRunChatTurn:
         assert "Temas pendientes" in prompt
         # El sistema prohíbe sugerir datos: la regla de honestidad viaja en cada turno.
         assert "NUNCA" in provider.calls[0]["system"]
+        # Y prohíbe sacar dos veces el mismo dato: un logro repetido con
+        # otras palabras terminaba dos veces en la hoja de vida.
+        assert "NO extraigas dos veces el mismo dato" in provider.calls[0]["system"]
 
     @pytest.mark.asyncio
     async def test_provider_errors_propagate(self):
@@ -291,6 +523,89 @@ class TestRunChatTurn:
                 jd_text="",
                 transcript=[],
             )
+
+    @pytest.mark.asyncio
+    async def test_the_prompt_carries_what_the_chat_already_confirmed(self):
+        provider = _FakeProvider(
+            {"reply": "Gracias", "question": "¿Y tu perfil?", "done": False, "extracted": {}}
+        )
+        known = {
+            "email": "ana@example.com",
+            "location": "Bogota",
+            "experience_notes": [
+                {"entry": "Data Analyst", "bullet": "Reduje el cierre 40%"}
+            ],
+        }
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text="",
+            transcript=[],
+            known=known,
+        )
+        prompt = provider.calls[0]["user"]
+        # El agente ve lo que ya esta confirmado, para no preguntar de nuevo.
+        assert "Ya confirmado por el usuario" in prompt
+        assert "ana@example.com" in prompt
+        assert "Reduje el cierre 40%" in prompt
+        # De los datos de contacto solo queda el telefono por preguntar.
+        assert "- contact: faltan: teléfono" in prompt
+        # Y el logro ya declarado no vuelve a pedirse.
+        assert "- experience_achievements:" not in prompt
+
+    @pytest.mark.asyncio
+    async def test_a_repeated_question_warns_the_agent_to_move_on(self):
+        """Si el agente repite la pregunta, el prompt le dice que no lo haga."""
+        provider = _FakeProvider(
+            {"reply": "Gracias", "question": "¿Email?", "done": False, "extracted": {}}
+        )
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text="",
+            transcript=[
+                {"role": "agent", "text": "¿Cuál es tu correo electrónico?"},
+                {"role": "user", "text": "No sé"},
+                {"role": "agent", "text": "¿Cuál es tu correo electrónico?"},
+            ],
+        )
+        prompt = provider.calls[0]["user"]
+        assert "No la repitas" in prompt
+        assert "cambia de tema o cierra" in prompt
+
+    @pytest.mark.asyncio
+    async def test_different_questions_do_not_warn_the_agent(self):
+        """El aviso NO aparece cuando el agente avanza de tema."""
+        provider = _FakeProvider(
+            {"reply": "Gracias", "question": "¿Email?", "done": False, "extracted": {}}
+        )
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text="",
+            transcript=[
+                # El cliente manda el reconocimiento y la pregunta como dos
+                # mensajes: el aviso no debe dispararse por eso.
+                {"role": "agent", "text": "Listo, anoto tu correo"},
+                {"role": "agent", "text": "¿Cuál es tu correo electrónico?"},
+                {"role": "user", "text": "ana@example.com"},
+                {"role": "agent", "text": "¿Cuál es tu número de teléfono?"},
+            ],
+        )
+        assert "No la repitas" not in provider.calls[0]["user"]
+
+    @pytest.mark.asyncio
+    async def test_without_the_extraction_the_contact_topic_stays(self):
+        provider = _FakeProvider(
+            {"reply": "Gracias", "question": "¿Email?", "done": False, "extracted": {}}
+        )
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text="",
+            transcript=[],
+        )
+        assert "- contact:" in provider.calls[0]["user"]
 
 
 # === Endpoints ===

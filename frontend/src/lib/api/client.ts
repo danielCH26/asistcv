@@ -323,7 +323,13 @@ export const apiClient = {
 	/** Un turno del asistente: reconoce la respuesta y pregunta lo que sigue. */
 	cvChatNext(
 		cvId: number,
-		payload: { jd_text: string; transcript: ChatMessage[]; locale: 'es' | 'en' }
+		payload: {
+			jd_text: string;
+			transcript: ChatMessage[];
+			locale: 'es' | 'en';
+			/** Lo ya extraído: evita que el asistente pregunte otra vez lo mismo. */
+			extracted?: CvChatPatch;
+		}
 	): Promise<CvChatNextResponse> {
 		return request<CvChatNextResponse>(`/v1/cvs/${cvId}/chat/next`, {
 			method: 'POST',

@@ -52,7 +52,10 @@
 			const res = await apiClient.cvChatNext(cvId, {
 				jd_text: jdText,
 				transcript: messages.map(({ role, text }) => ({ role, text })),
-				locale
+				locale,
+				// Lo ya extraído: el backend lo resta de los temas pendientes
+				// para que el asistente no pregunte otra vez lo mismo.
+				extracted: patch
 			});
 			if (res.reply) push('agent', res.reply);
 			if (res.question) push('agent', res.question);

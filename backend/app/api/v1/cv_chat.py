@@ -75,6 +75,12 @@ class ChatNextRequest(BaseModel):
         default_factory=list, max_length=MAX_TRANSCRIPT_MESSAGES
     )
     locale: Literal["es", "en"] = "es"
+    # What the chat has already extracted (the accumulated patch). The
+    # backend subtracts it from the pending topics so the agent does not
+    # ask again for a fact the user already declared: the CV is only
+    # written at the end of the interview, so without this the agent
+    # would keep asking for the city it was told two turns ago.
+    extracted: dict[str, Any] = Field(default_factory=dict)
 
 
 class ChatNextResponse(BaseModel):
@@ -132,6 +138,7 @@ async def chat_next(
             jd_text=jd_text,
             transcript=[message.model_dump() for message in request.transcript],
             locale=request.locale,
+            known=request.extracted or None,
         )
     except Exception as exc:  # noqa: BLE001 - provider errors are one bucket
         logger.warning(

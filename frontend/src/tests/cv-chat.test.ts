@@ -25,6 +25,21 @@ const FIRST_TURN = {
 	extracted: {} as Record<string, unknown>
 };
 
+const SECOND_TURN = {
+	reply: 'Entendido.',
+	question: '¿Cuál es tu correo?',
+	done: false,
+	// El agente extrae lo que el usuario acaba de decir.
+	extracted: {
+		email: null,
+		phone: null,
+		location: 'Bogotá',
+		summary: null,
+		skills_add: ['Power BI'],
+		experience_notes: []
+	}
+};
+
 const FINAL_TURN = {
 	reply: 'Gracias.',
 	question: '',
@@ -35,6 +50,20 @@ const FINAL_TURN = {
 		location: 'Bogotá',
 		summary: null,
 		skills_add: ['Power BI'],
+		experience_notes: []
+	}
+};
+
+const THIRD_TURN = {
+	reply: 'Listo, ya tengo todo.',
+	question: '',
+	done: true,
+	extracted: {
+		email: null,
+		phone: null,
+		location: null,
+		summary: null,
+		skills_add: [],
 		experience_notes: []
 	}
 };
@@ -152,5 +181,39 @@ describe('CvChat.svelte', () => {
 		await waitFor(() =>
 			expect(screen.getByText('¿En qué ciudad vives?')).toBeTruthy()
 		);
+	});
+
+	it('envía lo ya extraído para que el asistente no pregunte otra vez', async () => {
+		mockedNext
+			.mockResolvedValueOnce(FIRST_TURN)
+			.mockResolvedValueOnce(SECOND_TURN)
+			.mockResolvedValueOnce(THIRD_TURN);
+		mockedApply.mockResolvedValueOnce({
+			structured: {} as import('$api/types').CVStructuredData,
+			applied: 2,
+			skipped: 0
+		});
+		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+
+		await waitFor(() => expect(screen.getByText('¿En qué ciudad vives?')).toBeTruthy());
+
+		const input = screen.getByLabelText(/tu respuesta/i) as HTMLInputElement;
+		await fireEvent.input(input, { target: { value: 'Vivo en Bogotá' } });
+		await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
+
+		// Turno 2: el agente extrae la ciudad y pregunta lo siguiente.
+		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(screen.getByText('¿Cuál es tu correo?')).toBeTruthy());
+
+		await fireEvent.input(input, { target: { value: 'daniel@ejemplo.com' } });
+		await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
+
+		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(3));
+		// El tercer turno lleva lo ya extraído: el backend lo resta de los
+		// temas pendientes para no volver a preguntar por la ciudad.
+		expect(mockedNext.mock.calls[2][1].extracted).toMatchObject({
+			location: 'Bogotá',
+			skills_add: ['Power BI']
+		});
 	});
 });

@@ -13,7 +13,11 @@ where the declaration becomes CV data. It is deliberately conservative:
 * experience notes append a bullet to the description of the entry the
   agent referenced. Matching is by normalized substring on title or
   company; a note that matches no entry is counted as skipped, never
-  guessed onto an entry.
+  guessed onto an entry;
+* a note that repeats a bullet already there is skipped, and a note that
+  ENRICHES one (same achievement, with the numbers the user just gave)
+  replaces it instead of piling a second almost identical line onto the
+  CV.
 
 Everything appended here is user-declared truth, which is exactly what
 the honesty validator expects the source CV to be: the adaptation
@@ -34,6 +38,11 @@ MAX_SUMMARY_CHARS = 800
 MAX_FIELD_CHARS = 200
 MAX_BULLET_CHARS = 400
 
+# Fraction of the old bullet's words that must survive in the new one for
+# the new bullet to be considered "the same achievement, fuller". Below
+# this the two bullets are different achievements and both stay.
+_ENRICHMENT_COVERAGE = 0.75
+
 
 def _normalize(text: str) -> str:
     """Lowercase, strip accents and punctuation for entry matching."""
@@ -46,6 +55,68 @@ def _normalize(text: str) -> str:
 def _clean(value: Any, limit: int) -> str:
     text = str(value or "").strip()
     return text[:limit].strip()
+
+
+def _supersedes(existing: str, bullet: str) -> bool:
+    """Whether the new bullet is the same achievement, but fuller.
+
+    Two shapes count as the same achievement:
+
+    * the same words plus more ("Redujo el tiempo de consolidacion de
+      reportes" -> "Redujo el tiempo de consolidacion de reportes de 2 dias
+      a 20 minutos"), where the new bullet contains every word of the old;
+    * the same achievement written with other words ("Redujo el tiempo..."
+      -> "Reduje el tiempo de consolidacion de reportes de 2 dias a 20
+      minutos"), where the new bullet keeps most of the old words and adds
+      new ones.
+
+    In both cases the old line is replaced instead of piling a second
+    almost identical line onto the CV. Nothing is lost: the new bullet says
+    everything the old one said, plus more. The second shape needs the new
+    bullet to be LONGER: a shorter bullet that drops words ("Redujo el
+    tiempo de consolidacion") is not an upgrade and must not replace
+    anything.
+    """
+    existing_tokens = set(_normalize(existing).split())
+    new_tokens = set(_normalize(bullet).split())
+    if not existing_tokens or not new_tokens:
+        return False
+    if existing_tokens < new_tokens:
+        return True
+    if len(new_tokens) <= len(existing_tokens):
+        return False
+    covered = len(existing_tokens & new_tokens) / len(existing_tokens)
+    return covered >= _ENRICHMENT_COVERAGE
+
+
+def _is_duplicate_bullet(bullet: str, lines: list[str]) -> bool:
+    """Whether the bullet repeats one that is already in the description.
+
+    The easy case is the exact repetition. A SHORTER version of the same
+    bullet ("Reduje el tiempo de cierre 40%" inside "Reduje el tiempo de
+    cierre 40% automatizando la conciliacion") is caught by token
+    containment: every word of the new bullet already appears in an
+    existing one, so the new bullet cannot say anything the CV does not
+    already say.
+
+    Two genuinely different achievements do not share their whole token
+    set, so nothing real is dropped. The alternative (matching by the
+    numeric claims) would be worse: two distinct achievements can share a
+    magnitude ("reduje 40% el tiempo" and "aumente 40% los usuarios") and
+    dropping one would lose a fact the user declared.
+    """
+    new_normalized = _normalize(bullet)
+    new_tokens = set(new_normalized.split())
+    if not new_tokens:
+        return True
+    for line in lines:
+        existing_normalized = _normalize(line)
+        if existing_normalized == new_normalized:
+            return True
+        existing_tokens = set(existing_normalized.split())
+        if existing_tokens and new_tokens <= existing_tokens:
+            return True
+    return False
 
 
 def apply_patch(
@@ -127,10 +198,20 @@ def apply_patch(
             continue
         description = str(target.get("description") or "")
         lines = [line.strip() for line in description.splitlines() if line.strip()]
-        if bullet in lines:
+        if _is_duplicate_bullet(bullet, lines):
             skipped += 1
             continue
-        lines.append(bullet)
+        # Un bullet nuevo puede ENRIQUECER uno que ya estaba: en ese caso se
+        # reemplaza, porque dejar las dos versiones produce una CV con dos
+        # renglones casi iguales.
+        replaced = False
+        for index, line in enumerate(lines):
+            if _supersedes(line, bullet):
+                lines[index] = bullet
+                replaced = True
+                break
+        if not replaced:
+            lines.append(bullet)
         target["description"] = "\n".join(lines)
         applied += 1
     if experiences:

@@ -21,6 +21,7 @@ answers later becomes CV data through ``cv_patch.apply_patch``.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 # A skill list below this count reads as "thin" for a Harvard CV: the
@@ -73,12 +74,42 @@ class GapReport:
         return "\n".join(lines)
 
 
-def detect_gaps(structured: dict | None) -> GapReport:
+def _normalize(text: str) -> str:
+    """Lowercase, strip accents and punctuation (same rule as cv_patch)."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in stripped.lower())
+    return " ".join(cleaned.split())
+
+
+def _entry_matches(entry: dict, reference: str) -> bool:
+    """Whether an experience entry is the one the chat referred to.
+
+    The agent names the entry by its title or its company; the match is
+    the same normalized containment the patch uses to place the bullet.
+    """
+    ref = _normalize(reference)
+    if not ref:
+        return False
+    hay = _normalize(
+        f"{entry.get('title') or ''} {entry.get('company') or ''}"
+    )
+    if not hay:
+        return False
+    return ref in hay or hay in ref
+
+
+def detect_gaps(structured: dict | None, known: dict | None = None) -> GapReport:
     """Detect what is missing or thin in a structured CV.
 
     Args:
         structured: The ``UserCV.structured`` payload (may be ``None``
             for a row that predates the column).
+        known: What the chat has ALREADY extracted in this conversation
+            (the accumulated patch). It is user-declared truth, so the
+            detector treats it as data the CV will have: without this the
+            agent keeps asking for the city it was told two turns ago,
+            because the CV is only written at the end of the interview.
 
     Returns:
         A :class:`GapReport`; an empty report is a valid outcome — a
@@ -87,8 +118,16 @@ def detect_gaps(structured: dict | None) -> GapReport:
         own.
     """
     data = structured or {}
+    extracted = known or {}
     gaps: list[Gap] = []
     report = GapReport(gaps=gaps)
+
+    def confirmed(key: str) -> str:
+        """The value of a field: what the CV has, or what the chat got."""
+        value = str(extracted.get(key) or "").strip()
+        if value:
+            return value
+        return str(data.get(key) or "").strip()
 
     missing_contact = [
         label
@@ -97,7 +136,7 @@ def detect_gaps(structured: dict | None) -> GapReport:
             ("phone", "teléfono"),
             ("location", "ciudad"),
         )
-        if not str(data.get(key) or "").strip()
+        if not confirmed(key)
     ]
     if missing_contact:
         gaps.append(
@@ -107,7 +146,7 @@ def detect_gaps(structured: dict | None) -> GapReport:
             )
         )
 
-    if not str(data.get("summary") or "").strip():
+    if not confirmed("summary"):
         gaps.append(
             Gap(
                 kind="summary",
@@ -115,7 +154,13 @@ def detect_gaps(structured: dict | None) -> GapReport:
             )
         )
 
-    skills = data.get("skills") or []
+    cv_skills = [s for s in (data.get("skills") or []) if str(s).strip()]
+    chat_skills = [
+        str(s).strip()
+        for s in (extracted.get("skills_add") or [])
+        if str(s).strip()
+    ]
+    skills = cv_skills + chat_skills
     if len(skills) < THIN_SKILLS_COUNT:
         gaps.append(
             Gap(
@@ -123,6 +168,12 @@ def detect_gaps(structured: dict | None) -> GapReport:
                 detail=f"solo {len(skills)} habilidades en el CV",
             )
         )
+
+    # The achievements already declared in the chat cover their entry:
+    # the user said it, the patch will write it, and asking again would
+    # make the agent nag.
+    notes = [n for n in (extracted.get("experience_notes") or []) if isinstance(n, dict)]
+    covered_refs = [str(n.get("entry") or "") for n in notes]
 
     experiences = data.get("experience") or []
     missing_dates: list[str] = []
@@ -138,14 +189,17 @@ def detect_gaps(structured: dict | None) -> GapReport:
         description = str(exp.get("description") or "")
         bullets = [line for line in description.splitlines() if line.strip()]
         has_number = any(_HAS_DIGIT_RE.search(line) for line in bullets)
-        if not has_number:
-            unquantified.append(
-                {
-                    "title": title,
-                    "company": company,
-                    "dates": str(exp.get("dates") or ""),
-                }
-            )
+        if has_number:
+            continue
+        if any(_entry_matches(exp, ref) for ref in covered_refs):
+            continue
+        unquantified.append(
+            {
+                "title": title,
+                "company": company,
+                "dates": str(exp.get("dates") or ""),
+            }
+        )
     if missing_dates:
         gaps.append(
             Gap(
