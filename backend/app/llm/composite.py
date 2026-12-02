@@ -94,3 +94,34 @@ class CompositeProvider:
             Embedding with vector and model identifier
         """
         return await self._embeddings.generate_embedding(text)
+
+    async def generate_structured(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        output_schema: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Generate a structured JSON response using the LLM provider.
+
+        The composite is what production actually returns: with
+        ``LLM_PROVIDER=groq`` the factory builds a ``CompositeProvider``
+        (Groq for the LLM side, HuggingFace for embeddings), so ANY
+        feature that calls ``generate_structured`` on the shared provider
+        — the CV chat assistant, ``offer_search`` — used to die with
+        ``'CompositeProvider' object has no attribute 'generate_structured'``
+        (HTTP 502). The protocol in ``app.llm.base`` declares the method,
+        so the composite has to implement it: the structured generation
+        is an LLM-side operation, never an embedding one.
+
+        Args:
+            system_prompt: System message defining the task and output format.
+            user_prompt: User message with the input data.
+            output_schema: Hint for the expected output shape.
+
+        Returns:
+            Parsed JSON response as a dictionary.
+        """
+        return await self._llm.generate_structured(
+            system_prompt, user_prompt, output_schema
+        )
