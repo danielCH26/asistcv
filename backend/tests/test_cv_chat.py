@@ -969,7 +969,7 @@ class TestChatEndpoints:
         )
         transcript = [
             {"role": "agent" if i % 2 == 0 else "user", "text": f"mensaje {i}"}
-            for i in range(30)
+            for i in range(40)
         ]
 
         async with _override_current_user(user), _override_chat_provider(provider):
@@ -979,9 +979,9 @@ class TestChatEndpoints:
             )
 
         assert response.status_code == 200
-        # Al modelo solo llega la ventana reciente.
+        # Al modelo solo llega la ventana reciente (32 mensajes).
         prompt = provider.calls[0]["user"]
-        assert "mensaje 29" in prompt
+        assert "mensaje 39" in prompt
         assert "mensaje 0" not in prompt
 
     @pytest.mark.asyncio
