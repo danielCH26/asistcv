@@ -14,6 +14,9 @@
 	let cvs: CVSummary[] = [];
 	let listError = '';
 
+	/** Mínimo de caracteres para que una JD cuente como vacante. */
+	const MIN_JD_CHARS = 50;
+
 	let selectedCvId: number | null = null;
 	let adaptJdText = '';
 	let previousAdaptations: AdaptationSummary[] = [];
@@ -27,6 +30,7 @@
 
 	$: activeCv = cvs.find((cv) => cv.id === selectedCvId) ?? null;
 	$: chatLocale = chatLocaleOf($session?.user.locale);
+	$: jdReady = adaptJdText.trim().length >= MIN_JD_CHARS;
 
 	function chatLocaleOf(value: string | undefined): 'es' | 'en' {
 		return value === 'en' ? 'en' : 'es';
@@ -52,12 +56,14 @@
 		chatFailed = false;
 	}
 
-	// El asistente es un paso obligatorio del flujo: al elegir CV se abre
-	// solo y la adaptación queda bloqueada hasta que termine. Cambiar de
-	// CV reinicia la conversación (el bloque `{#key}` remonta el
-	// componente y el chat arranca de cero con el CV nuevo).
+	// El asistente es un paso obligatorio del flujo, pero arranca DESPUÉS
+	// de la JD: las preguntas salen de los requisitos de la vacante que
+	// el CV no muestra. Sin JD no hay entrevista (el backend tampoco
+	// pregunta nada sin vacante). Cambiar de CV reinicia la conversación
+	// (el bloque `{#key}` remonta el componente y el chat arranca de cero
+	// con el CV nuevo).
 	let chatCvId: number | null = null;
-	$: if (selectedCvId !== null && selectedCvId !== chatCvId) {
+	$: if (selectedCvId !== null && jdReady && selectedCvId !== chatCvId) {
 		chatCvId = selectedCvId;
 		chatOpen = true;
 		chatDone = false;
@@ -83,7 +89,7 @@
 
 	async function runAdapt() {
 		if (selectedCvId === null) return;
-		if (adaptJdText.trim().length < 50) return;
+		if (!jdReady) return;
 		await adaptationStore.createAdaptation(selectedCvId, adaptJdText.trim());
 		await loadPreviousAdaptations();
 	}
@@ -170,22 +176,29 @@
 			</label>
 		{/if}
 
-		<textarea
-			class="adapt__jd"
-			rows="6"
-			bind:value={adaptJdText}
-			placeholder={$_('adapt.form.jdPlaceholder')}
-			disabled={$adaptationStore.status === 'pending'}
-		/>
+		<label class="adapt__field">
+			<span>{$_('adapt.form.jdLabel')}</span>
+			<textarea
+				class="adapt__jd"
+				rows="6"
+				bind:value={adaptJdText}
+				placeholder={$_('adapt.form.jdPlaceholder')}
+				disabled={$adaptationStore.status === 'pending'}
+			/>
+		</label>
 
-		{#if selectedCvId !== null}
+		{#if selectedCvId !== null && !jdReady}
+			<p class="adapt__chat-hint">{$_('adapt.chat.jdFirst')}</p>
+		{/if}
+
+		{#if selectedCvId !== null && jdReady}
 			<div class="adapt__chat-step">
 				<p class="adapt__chat-step-title">{$_('adapt.chat.step')}</p>
 				<p class="adapt__chat-required">{$_('adapt.chat.required')}</p>
 			</div>
 		{/if}
 
-		{#if selectedCvId !== null && chatOpen}
+		{#if selectedCvId !== null && jdReady && chatOpen}
 			{#key selectedCvId}
 				<CvChat
 					cvId={selectedCvId}
@@ -213,7 +226,7 @@
 		<button
 			type="button"
 			class="adapt__cta"
-			disabled={$adaptationStore.status === 'pending' || selectedCvId === null || adaptJdText.trim().length < 50 || !chatDone}
+			disabled={$adaptationStore.status === 'pending' || selectedCvId === null || !jdReady || !chatDone}
 			on:click={runAdapt}
 		>
 			{$adaptationStore.status === 'pending' ? $_('adapt.status.pending') : $_('adapt.cta.submit')}
@@ -417,6 +430,15 @@
 
 	.adapt__chat-required {
 		margin: 0;
+		color: var(--color-ink-muted);
+		font-size: var(--text-sm);
+	}
+
+	.adapt__chat-hint {
+		margin: 0;
+		padding: var(--space-3) var(--space-4);
+		border: var(--border-width) dashed var(--color-line);
+		border-radius: var(--radius-card);
 		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
 	}

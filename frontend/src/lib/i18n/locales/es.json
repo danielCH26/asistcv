@@ -322,8 +322,9 @@
       "jdPlaceholder": "Pega aquí la descripción completa de la vacante…"
     },
     "chat": {
-      "step": "Paso 1 de 2: completa tu CV",
-      "required": "Responde las preguntas del asistente antes de adaptar. Solo se agrega a tu CV lo que tú confirmes: contacto, perfil, logros medibles y habilidades del cargo.",
+      "step": "Paso 2 de 2: preguntas sobre la vacante",
+      "required": "El asistente pregunta solo por requisitos de la vacante que tu CV no muestra. Lo que confirmes se agrega a tu CV; lo que no tengas se queda como brecha honesta.",
+      "jdFirst": "Paso 1 de 2: pega la descripción de la vacante. Las preguntas salen de sus requisitos, no de tu CV.",
       "title": "Asistente de hoja de vida",
       "inputLabel": "Tu respuesta",
       "placeholder": "Escribe tu respuesta…",
@@ -333,7 +334,7 @@
       "applyError": "No se pudo guardar en tu CV. Reintenta.",
       "retry": "Reintentar",
       "doneMany": "Listo: actualizamos tu CV con {count} datos nuevos.",
-      "doneNone": "Tu CV ya estaba completo. Puedes adaptar directo.",
+      "doneNone": "Tu CV ya cubre lo que pide la vacante. Puedes adaptar directo.",
       "updated": "Tu CV quedó actualizado con lo que confirmaste en el chat.",
       "bypass": "Continuar sin completar",
       "bypassHint": "El asistente no está respondiendo. Puedes continuar con tu CV tal como está."

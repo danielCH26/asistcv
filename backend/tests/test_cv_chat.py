@@ -41,6 +41,9 @@ STRUCTURED = {
     "languages": [],
 }
 
+# La entrevista es guiada por la vacante: sin JD no hay preguntas.
+JD = "Buscamos analista de datos con Power BI y modelado dimensional."
+
 
 # === Detector ===
 
@@ -495,7 +498,7 @@ class TestRunChatTurn:
         turn = await run_chat_turn(
             provider,
             structured=STRUCTURED,
-            jd_text="Buscamos analista de datos con Power BI.",
+            jd_text=JD,
             transcript=[
                 {"role": "agent", "text": "Hola"},
                 {"role": "user", "text": "Vivo en Bogota"},
@@ -514,13 +517,69 @@ class TestRunChatTurn:
         assert "NO extraigas dos veces el mismo dato" in provider.calls[0]["system"]
 
     @pytest.mark.asyncio
+    async def test_the_interview_only_covers_vacancy_requirements(self):
+        """Con JD, los temas son los requisitos de la vacante: nada de
+        contacto, perfil ni logros genéricos (se leían como verificación
+        de identidad)."""
+        provider = _FakeProvider(
+            {"reply": "", "question": "¿Usaste Power BI?", "done": False, "extracted": {}}
+        )
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=[],
+            locale="es",
+        )
+        prompt = provider.calls[0]["user"]
+        assert "vacancy_requirements" in prompt
+        # Ningún tema estructural ni de calidad llega al prompt.
+        for kind in ("contact", "summary", "skills", "experience_dates", "experience_achievements"):
+            assert f"- {kind}:" not in prompt
+        # Y el sistema lo prohíbe explícitamente.
+        system = provider.calls[0]["system"]
+        assert "NUNCA preguntes por email, teléfono, ciudad" in system
+
+    @pytest.mark.asyncio
+    async def test_without_a_jd_there_is_no_interview(self):
+        """Sin vacante no se pregunta nada y no se gasta una llamada al LLM."""
+        provider = _FakeProvider(
+            {"reply": "Hola", "question": "¿En qué ciudad vives?", "done": False, "extracted": {}}
+        )
+        turn = await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text="",
+            transcript=[],
+            locale="es",
+        )
+        assert turn.done is True
+        assert turn.question == ""
+        assert turn.extracted.is_empty()
+        assert provider.calls == []
+
+    @pytest.mark.asyncio
+    async def test_a_blank_jd_is_not_a_vacancy(self):
+        provider = _FakeProvider({"reply": "", "question": "¿?", "done": False})
+        turn = await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text="   \n  ",
+            transcript=[],
+            locale="en",
+        )
+        assert turn.done is True
+        assert "job description" in turn.reply
+        assert provider.calls == []
+
+    @pytest.mark.asyncio
     async def test_provider_errors_propagate(self):
         provider = _FakeProvider(RuntimeError("groq down"))
         with pytest.raises(RuntimeError):
             await run_chat_turn(
                 provider,
                 structured=STRUCTURED,
-                jd_text="",
+                jd_text=JD,
                 transcript=[],
             )
 
@@ -539,7 +598,7 @@ class TestRunChatTurn:
         await run_chat_turn(
             provider,
             structured=STRUCTURED,
-            jd_text="",
+            jd_text=JD,
             transcript=[],
             known=known,
         )
@@ -548,10 +607,6 @@ class TestRunChatTurn:
         assert "Ya confirmado por el usuario" in prompt
         assert "ana@example.com" in prompt
         assert "Reduje el cierre 40%" in prompt
-        # De los datos de contacto solo queda el telefono por preguntar.
-        assert "- contact: faltan: teléfono" in prompt
-        # Y el logro ya declarado no vuelve a pedirse.
-        assert "- experience_achievements:" not in prompt
 
     @pytest.mark.asyncio
     async def test_a_repeated_question_warns_the_agent_to_move_on(self):
@@ -562,7 +617,7 @@ class TestRunChatTurn:
         await run_chat_turn(
             provider,
             structured=STRUCTURED,
-            jd_text="",
+            jd_text=JD,
             transcript=[
                 {"role": "agent", "text": "¿Cuál es tu correo electrónico?"},
                 {"role": "user", "text": "No sé"},
@@ -582,7 +637,7 @@ class TestRunChatTurn:
         await run_chat_turn(
             provider,
             structured=STRUCTURED,
-            jd_text="",
+            jd_text=JD,
             transcript=[
                 # El cliente manda el reconocimiento y la pregunta como dos
                 # mensajes: el aviso no debe dispararse por eso.
@@ -593,19 +648,6 @@ class TestRunChatTurn:
             ],
         )
         assert "No la repitas" not in provider.calls[0]["user"]
-
-    @pytest.mark.asyncio
-    async def test_without_the_extraction_the_contact_topic_stays(self):
-        provider = _FakeProvider(
-            {"reply": "Gracias", "question": "¿Email?", "done": False, "extracted": {}}
-        )
-        await run_chat_turn(
-            provider,
-            structured=STRUCTURED,
-            jd_text="",
-            transcript=[],
-        )
-        assert "- contact:" in provider.calls[0]["user"]
 
 
 # === Endpoints ===
@@ -683,13 +725,35 @@ class TestChatEndpoints:
         async with _override_current_user(user), _override_chat_provider(provider):
             response = await async_client.post(
                 f"/v1/cvs/{cv.id}/chat/next",
-                json={"jd_text": "", "transcript": [], "locale": "es"},
+                json={"jd_text": JD, "transcript": [], "locale": "es"},
             )
 
         assert response.status_code == 200
         body = response.json()
         assert body["question"] == "¿En qué ciudad vives?"
         assert body["done"] is False
+
+    @pytest.mark.asyncio
+    async def test_next_without_a_jd_closes_the_interview(
+        self, async_client, clean_db, override_get_session
+    ):
+        """Sin vacante el turno se cierra sin llamar al modelo."""
+        user, cv = await _seed_user_and_cv(clean_db, "chatnojd@example.com")
+        provider = _FakeProvider(
+            {"reply": "Hola", "question": "¿En qué ciudad vives?", "done": False}
+        )
+
+        async with _override_current_user(user), _override_chat_provider(provider):
+            response = await async_client.post(
+                f"/v1/cvs/{cv.id}/chat/next",
+                json={"jd_text": "", "transcript": [], "locale": "es"},
+            )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["done"] is True
+        assert body["question"] == ""
+        assert provider.calls == []
 
     @pytest.mark.asyncio
     async def test_next_maps_provider_errors_to_502(
@@ -702,7 +766,7 @@ class TestChatEndpoints:
         ):
             response = await async_client.post(
                 f"/v1/cvs/{cv.id}/chat/next",
-                json={"jd_text": "", "transcript": [], "locale": "es"},
+                json={"jd_text": JD, "transcript": [], "locale": "es"},
             )
 
         assert response.status_code == 502

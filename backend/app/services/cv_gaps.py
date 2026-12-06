@@ -12,11 +12,14 @@ the structured payload, no LLM call. Two families of gaps:
 
 The vacancy-vs-CV track (skills the job requires that the CV does not
 show) is NOT detected here: requirements live in free prose, and the
-chat agent reads the JD itself when the user brings one. This module
-only hands the agent the topics the code can prove are missing.
+chat agent reads the JD itself.
 
-Output feeds the agent prompt as topics and nothing else: what the user
-answers later becomes CV data through ``cv_patch.apply_patch``.
+NOTICE: since the interview became vacancy-driven, this detector no
+longer feeds the chat agent. The agent asks only about what the JD
+requires and the CV does not show (see ``cv_chat_agent``); contact
+fields, summary and unquantified bullets are no longer interview
+topics. The module is kept as the deterministic gap detector for the
+CV itself; nothing in the product calls it today.
 """
 from __future__ import annotations
 

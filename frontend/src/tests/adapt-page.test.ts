@@ -165,7 +165,7 @@ describe('adapt page — selector de CVs', () => {
 });
 
 describe('adapt page — asistente obligatorio', () => {
-	it('abre el asistente al elegir CV y no ofrece salida', async () => {
+	it('no abre el asistente al elegir CV: primero va la JD', async () => {
 		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
 		mockedListAdapters.mockResolvedValue([]);
 
@@ -174,10 +174,28 @@ describe('adapt page — asistente obligatorio', () => {
 		const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
 		await fireEvent.change(select, { target: { value: '7' } });
 
-		// Se abre solo: es un paso del flujo, no una opción.
-		expect(await screen.findByText(/paso 1 de 2/i)).toBeTruthy();
-		await waitFor(() => expect(mockedChatNext).toHaveBeenCalledTimes(1));
+		// Sin JD no hay entrevista: las preguntas salen de la vacante.
+		expect(await screen.findByText(/pega la descripción de la vacante/i)).toBeTruthy();
+		expect(mockedChatNext).not.toHaveBeenCalled();
 		expect(screen.queryByRole('button', { name: /adaptar sin completar/i })).toBeNull();
+	});
+
+	it('abre el asistente cuando se pega la JD', async () => {
+		mockedListCvs.mockResolvedValue(MOCK_CVS as never);
+		mockedListAdapters.mockResolvedValue([]);
+
+		render(AdaptPage);
+
+		const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+		await fireEvent.change(select, { target: { value: '7' } });
+
+		const textarea = await screen.findByPlaceholderText(/pega aquí la descripción/i);
+		await fireEvent.input(textarea, { target: { value: 'x'.repeat(60) } });
+
+		expect(await screen.findByText(/paso 2 de 2/i)).toBeTruthy();
+		await waitFor(() => expect(mockedChatNext).toHaveBeenCalledTimes(1));
+		// La JD viaja al asistente: es la fuente de las preguntas.
+		expect(mockedChatNext.mock.calls[0][1]).toMatchObject({ jd_text: 'x'.repeat(60) });
 	});
 
 	it('habilita la adaptación cuando el asistente termina', async () => {
