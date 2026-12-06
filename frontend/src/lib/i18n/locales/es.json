@@ -166,6 +166,8 @@
       "email": "Email",
       "phone": "Teléfono",
       "location": "Ubicación",
+      "summary": "Perfil profesional",
+      "summaryHint": "Párrafo breve que resume tu perfil. Sale bajo la línea de contacto.",
       "skills": "Habilidades",
       "skillsHint": "Separadas por comas.",
       "experience": "Experiencia",

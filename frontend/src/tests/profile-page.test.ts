@@ -164,4 +164,38 @@ describe('profile page — editor de edicion', () => {
 		expect(apiClient.updateCv).not.toHaveBeenCalled();
 		expect(apiClient.createCvStructured).not.toHaveBeenCalled();
 	});
+
+	// El perfil profesional y los enlaces son parte de la identidad del
+	// CV: si el editor no los devuelve, el guardado los borra (y el
+	// contacto del export salía sin el enlace de GitHub).
+	it('guardar conserva el perfil profesional y los enlaces', async () => {
+		vi.mocked(apiClient.getCv).mockResolvedValue({
+			...CV_SUMMARY,
+			structured: {
+				...STRUCTURED,
+				links: [{ label: 'GitHub', url: 'https://github.com/danielCH26' }]
+			},
+			raw_text: null
+		} as never);
+		vi.mocked(apiClient.updateCv).mockResolvedValue({
+			...CV_SUMMARY,
+			structured: STRUCTURED,
+			raw_text: null
+		} as never);
+
+		const editor = await abrirEditor();
+
+		const summaryBox = (await within(editor).findByLabelText(
+			/perfil profesional/i
+		)) as HTMLTextAreaElement;
+		expect(summaryBox.value).toBe('Ingeniero especializado en automatizacion de procesos.');
+
+		await fireEvent.click(within(editor).getByRole('button', { name: /guardar cv/i }));
+
+		await waitFor(() => expect(apiClient.updateCv).toHaveBeenCalledTimes(1));
+		expect(vi.mocked(apiClient.updateCv).mock.calls[0][1]).toMatchObject({
+			summary: 'Ingeniero especializado en automatizacion de procesos.',
+			links: [{ label: 'GitHub', url: 'https://github.com/danielCH26' }]
+		});
+	});
 });

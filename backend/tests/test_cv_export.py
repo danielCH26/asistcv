@@ -98,6 +98,35 @@ class TestBuildDocument:
         assert HEADING_PROJECTS
         assert HEADING_EXPERIENCE
 
+    def test_projects_are_not_rendered_twice(self):
+        """La sección PROYECTOS es la única que dibuja ``programs``.
+
+        Regresión: el exportador tenía dos secciones alimentadas por la
+        misma lista (``PROYECTOS`` y ``PROGRAMAS``), así que el CV salía
+        con el portfolio duplicado.
+        """
+        from app.services.cv_export import build_document
+
+        payload = dict(
+            STRUCTURED,
+            programs=[
+                {
+                    "title": "Pipeline de Prediccion",
+                    "company": "Santander Dataset",
+                    "dates": "",
+                    "description": "Pipeline automatizado de Machine Learning con PyTorch",
+                }
+            ],
+        )
+        doc = build_document(payload)
+
+        kinds = [kind for kind, _heading, _entries in doc.sections]
+        assert kinds.count("projects") == 1
+        assert "programs" not in kinds
+        headings = [heading for _kind, heading, _entries in doc.sections]
+        assert headings.count("PROYECTOS") == 1
+        assert "PROGRAMAS" not in headings
+
     def test_builds_sections_from_a_full_payload(self):
         from app.services.cv_export import (
             HEADING_EDUCATION,

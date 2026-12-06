@@ -78,17 +78,19 @@ HEADING_EXPERIENCE = "EXPERIENCIA PROFESIONAL"
 HEADING_PROJECTS = "PROYECTOS"
 HEADING_SKILLS = "HABILIDADES"
 HEADING_ACHIEVEMENTS = "LOGROS DESTACADOS"
-HEADING_PROGRAMS = "PROGRAMAS"
 HEADING_LANGUAGES = "IDIOMAS"
 
 # The order the sections are rendered in (Harvard order).
+# "projects" is the portfolio the adaptation moved out of the work
+# experience; it replaced the old "programs" section, which rendered the
+# SAME list a second time (the export showed PROYECTOS and PROGRAMAS with
+# the same entries).
 SECTION_ORDER = (
     "education",
     "experience",
     "projects",
     "skills",
     "achievements",
-    "programs",
     "languages",
 )
 
@@ -339,6 +341,9 @@ def build_document(structured: dict[str, Any] | None) -> CVDoc:
         ("experience", HEADING_EXPERIENCE, _build_experience(data.get("experience"))),
         # Portafolio/proyectos: entradas tipo experiencia (título, labels
         # y bullets) que la adaptación separó de la experiencia laboral.
+        # Esta es la ÚNICA sección que dibuja ``programs``: la antigua
+        # sección PROGRAMAS leía la misma lista y el documento salía con
+        # los proyectos duplicados.
         ("projects", HEADING_PROJECTS, _build_experience(data.get("programs"))),
         ("skills", HEADING_SKILLS, _build_skills(data.get("skills"))),
         (
@@ -346,7 +351,6 @@ def build_document(structured: dict[str, Any] | None) -> CVDoc:
             HEADING_ACHIEVEMENTS,
             _build_bulleted(data.get("achievements")),
         ),
-        ("programs", HEADING_PROGRAMS, _build_bulleted(data.get("programs"))),
         ("languages", HEADING_LANGUAGES, _build_languages(data.get("languages"))),
     ]
 

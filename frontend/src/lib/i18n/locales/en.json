@@ -166,6 +166,8 @@
       "email": "Email",
       "phone": "Phone",
       "location": "Location",
+      "summary": "Professional profile",
+      "summaryHint": "A short paragraph about your profile. It shows under the contact line.",
       "skills": "Skills",
       "skillsHint": "Separated by commas.",
       "experience": "Experience",

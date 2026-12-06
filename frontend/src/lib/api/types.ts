@@ -98,6 +98,8 @@ export interface CVStructuredData {
 	email?: string | null;
 	phone?: string | null;
 	location?: string | null;
+	// PERFIL PROFESIONAL: el párrafo bajo la línea de contacto.
+	summary?: string | null;
 	experience: Record<string, unknown>[];
 	education: Record<string, unknown>[];
 	skills: string[];

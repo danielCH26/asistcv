@@ -18,6 +18,8 @@
 	let phone = initial?.phone ?? '';
 	let location = initial?.location ?? '';
 	let skillsText = (initial?.skills ?? []).join(', ');
+	/** PERFIL PROFESIONAL: el párrafo bajo la línea de contacto. */
+	let summary = initial?.summary ?? '';
 
 	/** Idiomas: "Inglés: Avanzado, Español: Nativo". Cada entrada puede
 	 * venir como string plano o como {name, level} del extractor. */
@@ -138,6 +140,7 @@
 			email: email.trim() || null,
 			phone: phone.trim() || null,
 			location: location.trim() || null,
+			summary: summary.trim() || null,
 			experience: parseExperience(experienceText ?? ''),
 			education: parseEducation(educationText ?? ''),
 			skills: skillsText
@@ -170,6 +173,12 @@
 	<label>
 		{$_('cv.form.location')}
 		<input type="text" bind:value={location} />
+	</label>
+
+	<label>
+		{$_('cv.form.summary')}
+		<small>{$_('cv.form.summaryHint')}</small>
+		<textarea rows="3" bind:value={summary} />
 	</label>
 
 	<label>
