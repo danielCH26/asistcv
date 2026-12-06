@@ -19,6 +19,30 @@
 	let location = initial?.location ?? '';
 	let skillsText = (initial?.skills ?? []).join(', ');
 
+	/** Idiomas: "Inglés: Avanzado, Español: Nativo". Cada entrada puede
+	 * venir como string plano o como {name, level} del extractor. */
+	let languagesText = (initial?.languages ?? [])
+		.map((item: unknown) => {
+			if (typeof item === 'string') return item;
+			const entry = item as { name?: string; level?: string };
+			return [entry.name, entry.level].filter(Boolean).join(': ');
+		})
+		.filter(Boolean)
+		.join(', ');
+
+	function parseLanguages(text: string): Array<string | { name: string; level: string }> {
+		return text
+			.split(',')
+			.map((part) => part.trim())
+			.filter((part) => part !== '')
+			.map((part) => {
+				const [name, level] = part.split(':').map((piece) => piece.trim());
+				if (!name) return null;
+				return level ? { name, level } : name;
+			})
+			.filter((item): item is string | { name: string; level: string } => item !== null);
+	}
+
 	/**
 	 * Experiencia: una entrada por bloque, separadas por una línea en
 	 * blanco. La primera línea es "Puesto | Empresa | Fechas"; las
@@ -93,7 +117,7 @@
 				.split(',')
 				.map((s) => s.trim())
 				.filter((s) => s !== ''),
-			languages: initial?.languages ?? []
+			languages: parseLanguages(languagesText ?? '')
 		});
 	}
 </script>
@@ -124,6 +148,12 @@
 		{$_('cv.form.skills')}
 		<small>{$_('cv.form.skillsHint')}</small>
 		<textarea rows="2" bind:value={skillsText} />
+	</label>
+
+	<label>
+		{$_('cv.form.languages')}
+		<small>{$_('cv.form.languagesHint')}</small>
+		<input type="text" bind:value={languagesText} />
 	</label>
 
 	<label>

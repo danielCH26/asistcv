@@ -172,6 +172,8 @@
       "experienceHint": "One entry per block (separated by a blank line), format: Role | Company | Dates. Put the bullets under the role line.",
       "education": "Education",
       "educationHint": "One entry per line, format: Degree | Institution | Dates",
+      "languages": "Languages",
+      "languagesHint": "Comma separated. Format: Language: Level",
       "save": "Save CV",
       "saving": "Saving…"
     }

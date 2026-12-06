@@ -34,6 +34,8 @@ from typing import Any
 MAX_SKILLS = 30
 MAX_SKILLS_PER_PATCH = 10
 MAX_EXPERIENCE_NOTES = 10
+MAX_LANGUAGES = 10
+MAX_LANGUAGES_PER_PATCH = 5
 MAX_SUMMARY_CHARS = 800
 MAX_FIELD_CHARS = 200
 MAX_BULLET_CHARS = 400
@@ -129,8 +131,9 @@ def apply_patch(
             behaves as an empty CV.
         patch: The accumulated extraction (see the chat agent schema):
             ``email``, ``phone``, ``location``, ``summary``,
-            ``skills_add`` (list) and ``experience_notes`` (list of
-            ``{entry, bullet}``).
+            ``skills_add`` (list), ``experience_notes`` (list of
+            ``{entry, bullet}``) and ``languages_add`` (list of
+            ``{name, level}``).
 
     Returns:
         ``(new_structured, applied, skipped)`` where ``applied`` counts
@@ -170,6 +173,48 @@ def apply_patch(
         applied += 1
     if skills:
         data["skills"] = skills
+
+    # Idiomas declarados ({name, level}). Un idioma nuevo se agrega; uno
+    # que ya esta no se duplica: un nivel nuevo MEJORA la entrada (el
+    # usuario acaba de declararlo, es la verdad mas reciente).
+    languages: list[dict[str, Any]] = []
+    for item in data.get("languages") or []:
+        if isinstance(item, dict):
+            languages.append(dict(item))
+        elif str(item).strip():
+            languages.append({"name": str(item).strip()})
+    known_languages = {
+        _normalize(str(item.get("name") or "")): item for item in languages
+    }
+    for item in (patch.get("languages_add") or [])[:MAX_LANGUAGES_PER_PATCH]:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        name = _clean(item.get("name"), 40)
+        level = _clean(item.get("level"), 40)
+        if not name:
+            skipped += 1
+            continue
+        known = known_languages.get(_normalize(name))
+        if known is not None:
+            if level and known.get("level") != level:
+                known["name"] = known.get("name") or name
+                known["level"] = level
+                applied += 1
+            else:
+                skipped += 1
+            continue
+        if len(languages) >= MAX_LANGUAGES:
+            skipped += 1
+            continue
+        entry: dict[str, Any] = {"name": name}
+        if level:
+            entry["level"] = level
+        languages.append(entry)
+        known_languages[_normalize(name)] = entry
+        applied += 1
+    if languages:
+        data["languages"] = languages
 
     notes = (patch.get("experience_notes") or [])[:MAX_EXPERIENCE_NOTES]
     experiences = [

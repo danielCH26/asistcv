@@ -415,6 +415,52 @@ class TestApplyPatch:
         assert data["skills"] == ["SQL"]
         assert applied == 2
 
+    def test_languages_add_writes_name_and_level(self):
+        """El idioma declarado queda como {name, level} para el exportador."""
+        data, applied, _skipped = apply_patch(
+            dict(STRUCTURED),
+            {
+                "languages_add": [{"name": "Inglés", "level": "Avanzado"}],
+            },
+        )
+        assert {"name": "Inglés", "level": "Avanzado"} in data["languages"]
+        assert applied == 1
+
+    def test_an_existing_language_upgrades_its_level(self):
+        """Idioma repetido no se duplica: el nivel nuevo lo mejora."""
+        base = dict(
+            STRUCTURED,
+            languages=[{"name": "Inglés", "level": "Intermedio"}],
+        )
+        data, applied, skipped = apply_patch(
+            base,
+            {"languages_add": [{"name": "inglés", "level": "Avanzado"}]},
+        )
+        assert data["languages"] == [{"name": "Inglés", "level": "Avanzado"}]
+        assert applied == 1
+        assert skipped == 0
+
+    def test_a_repeated_language_with_the_same_level_is_skipped(self):
+        base = dict(
+            STRUCTURED,
+            languages=[{"name": "Inglés", "level": "Avanzado"}],
+        )
+        data, applied, skipped = apply_patch(
+            base,
+            {"languages_add": [{"name": "Inglés", "level": "Avanzado"}]},
+        )
+        assert applied == 0
+        assert skipped == 1
+
+    def test_a_language_without_name_is_skipped(self):
+        data, applied, skipped = apply_patch(
+            dict(STRUCTURED),
+            {"languages_add": [{"level": "Avanzado"}]},
+        )
+        assert data["languages"] == []
+        assert applied == 0
+        assert skipped == 1
+
 
 # === Agent turn parser ===
 
@@ -426,13 +472,40 @@ class TestParseChatTurn:
                 "reply": "Gracias.",
                 "question": "¿En qué ciudad vives?",
                 "done": False,
-                "extracted": {"email": "ana@example.com", "skills_add": ["Power BI"]},
+                "extracted": {
+                    "email": "ana@example.com",
+                    "skills_add": ["Power BI"],
+                    "languages_add": [{"name": "Inglés", "level": "Avanzado"}],
+                },
             }
         )
         assert turn.question == "¿En qué ciudad vives?"
         assert turn.done is False
         assert turn.extracted.email == "ana@example.com"
         assert turn.extracted.skills_add == ["Power BI"]
+        assert turn.extracted.languages_add == [
+            {"name": "Inglés", "level": "Avanzado"}
+        ]
+
+    def test_an_empty_patch_with_no_extraction_is_empty(self):
+        turn = parse_chat_turn(
+            {"reply": "Ok", "question": "¿Siguiente?", "done": False, "extracted": {}}
+        )
+        assert turn.extracted.is_empty() is True
+
+    def test_languages_alone_are_not_empty(self):
+        """Un idioma declarado es extracción: el parche no se descarta."""
+        turn = parse_chat_turn(
+            {
+                "reply": "Perfecto",
+                "question": "",
+                "done": True,
+                "extracted": {
+                    "languages_add": [{"name": "Inglés", "level": "Avanzado"}]
+                },
+            }
+        )
+        assert turn.extracted.is_empty() is False
 
     def test_done_without_question_closes_the_turn(self):
         turn = parse_chat_turn({"reply": "Listo", "question": "", "done": True})

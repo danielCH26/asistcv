@@ -44,7 +44,8 @@
 			experience_notes: [
 				...(acc.experience_notes ?? []),
 				...(next.experience_notes ?? [])
-			]
+			],
+			languages_add: [...(acc.languages_add ?? []), ...(next.languages_add ?? [])]
 		};
 	}
 

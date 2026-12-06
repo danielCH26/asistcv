@@ -67,6 +67,9 @@ class ChatPatchIn(BaseModel):
     experience_notes: list[dict[str, Any]] = Field(
         default_factory=list, max_length=10
     )
+    languages_add: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=5
+    )
 
 
 class ChatNextRequest(BaseModel):

@@ -129,6 +129,7 @@ export interface CvChatPatch {
 	summary?: string | null;
 	skills_add?: string[];
 	experience_notes?: { entry: string; bullet: string }[];
+	languages_add?: { name: string; level: string }[];
 }
 
 export interface CvChatNextResponse {

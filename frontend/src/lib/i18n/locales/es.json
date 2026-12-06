@@ -172,6 +172,8 @@
       "experienceHint": "Una entrada por bloque (separadas por una línea en blanco), formato: Puesto | Empresa | Fechas. Los bullets van debajo de la línea del puesto.",
       "education": "Educación",
       "educationHint": "Una entrada por línea, formato: Título | Institución | Fechas",
+      "languages": "Idiomas",
+      "languagesHint": "Separados por comas. Formato: Idioma: Nivel",
       "save": "Guardar CV",
       "saving": "Guardando…"
     }

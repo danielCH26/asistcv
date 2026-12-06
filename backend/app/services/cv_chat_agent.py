@@ -62,6 +62,7 @@ class ChatPatch(BaseModel):
     summary: str | None = None
     skills_add: list[str] = Field(default_factory=list)
     experience_notes: list[dict[str, Any]] = Field(default_factory=list)
+    languages_add: list[dict[str, Any]] = Field(default_factory=list)
 
     def is_empty(self) -> bool:
         return not (
@@ -71,6 +72,7 @@ class ChatPatch(BaseModel):
             or str(self.summary or "").strip()
             or self.skills_add
             or self.experience_notes
+            or self.languages_add
         )
 
 
@@ -87,8 +89,8 @@ CHAT_SYSTEM_PROMPT = """Eres el asistente de eptus que completa hojas de vida an
 
 1. SOLO haces preguntas y SOLO extraes lo que el usuario declara. NUNCA sugieras, propongas ni inventes datos, cifras, logros ni habilidades. Si el usuario no sabe o no tiene algo, acepta y sigue.
 2. La entrevista trata SOLO de la vacante: requisitos que la JD pide y el CV no muestra. NUNCA preguntes por email, teléfono, ciudad, perfil profesional ni por logros o habilidades que la vacante no pida. Antes de preguntar, revisa el JSON del CV: si el dato ya está ahí, NO lo preguntes. Un tema por turno. Si el usuario no responde o no sabe el dato, acepta y pasa al siguiente o cierra la entrevista: NUNCA repitas la misma pregunta.
-3. Tu salida es SIEMPRE un JSON válido con la estructura: {"reply": str, "question": str, "done": bool, "extracted": {"email": str|null, "phone": str|null, "location": str|null, "summary": str|null, "skills_add": [str], "experience_notes": [{"entry": str, "bullet": str}]}}.
-4. "reply" reconoce en una frase la respuesta del usuario. "question" trae la SIGUIENTE pregunta (vacía si "done" es true). "extracted" trae SOLO los datos presentes en la ÚLTIMA respuesta del usuario; los bullets de "experience_notes" deben ser logros medibles con cifras cuando el usuario los dio, en primera persona implícita ("Reduje el tiempo de cierre 40%"), y "entry" debe ser el título EXACTO de una entrada de experiencia del CV.
+3. Tu salida es SIEMPRE un JSON válido con la estructura: {"reply": str, "question": str, "done": bool, "extracted": {"email": str|null, "phone": str|null, "location": str|null, "summary": str|null, "skills_add": [str], "experience_notes": [{"entry": str, "bullet": str}], "languages_add": [{"name": str, "level": str}]}}.
+4. "reply" reconoce en una frase la respuesta del usuario. "question" trae la SIGUIENTE pregunta (vacía si "done" es true). "extracted" trae SOLO los datos presentes en la ÚLTIMA respuesta del usuario; los bullets de "experience_notes" deben ser logros medibles con cifras cuando el usuario los dio, en primera persona implícita ("Reduje el tiempo de cierre 40%"), y "entry" debe ser el título EXACTO de una entrada de experiencia del CV. Si el usuario declara un idioma y su nivel ("inglés avanzado"), extráelo en "languages_add" como {"name": "Inglés", "level": "Avanzado"}.
 4b. NO extraigas dos veces el mismo dato. Si el usuario repite un dato que ya dijo (o que ya esta en "extracted"), no lo vuelvas a extraer: "extracted" solo lleva lo NUEVO de esta respuesta. Un logro repetido con otras palabras terminaria dos veces en la hoja de vida del usuario.
 5. Sobre la vacante: pregunta por requisitos que el CV no muestre SOLO si puede confirmarse con contexto real ("¿Trabajaste con X? ¿Dónde y con qué resultado?"). Si el usuario no tiene esa experiencia, NO extraigas nada: esa vacante se queda como brecha honesta.
 6. Tono: español neutro, tuteo, preguntas cortas y concretas, sin rellenar. Cuando no queden requisitos de la vacante sin cubrir, "done" true y "question" vacía.
@@ -190,6 +192,15 @@ def _known_block(known: dict[str, Any] | None) -> str:
     skills = [str(s).strip() for s in (known.get("skills_add") or []) if str(s).strip()]
     if skills:
         lines.append(f"- habilidades confirmadas: {', '.join(skills)}")
+    languages = [
+        item for item in (known.get("languages_add") or []) if isinstance(item, dict)
+    ]
+    language_names = ", ".join(
+        str(item.get("name") or "").strip() for item in languages
+        if str(item.get("name") or "").strip()
+    )
+    if language_names:
+        lines.append(f"- idiomas ya declarados: {language_names}")
     notes = [n for n in (known.get("experience_notes") or []) if isinstance(n, dict)]
     for note in notes:
         entry = str(note.get("entry") or "").strip()
@@ -267,7 +278,15 @@ def parse_chat_turn(payload: dict[str, Any] | None) -> ChatTurn:
         # Near-miss: the agent put the patch at the top level.
         extracted_raw = {
             key: payload.get(key)
-            for key in ("email", "phone", "location", "summary", "skills_add", "experience_notes")
+            for key in (
+                "email",
+                "phone",
+                "location",
+                "summary",
+                "skills_add",
+                "experience_notes",
+                "languages_add",
+            )
             if payload.get(key) is not None
         }
     try:
@@ -337,6 +356,7 @@ async def run_chat_turn(
             "summary": "str|null",
             "skills_add": ["str"],
             "experience_notes": [{"entry": "str", "bullet": "str"}],
+            "languages_add": [{"name": "str", "level": "str"}],
         },
     }
     user_prompt = build_chat_user_prompt(
