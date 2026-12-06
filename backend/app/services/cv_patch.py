@@ -31,7 +31,14 @@ from typing import Any
 
 # Caps. The agent prompt already asks for restraint; these are the hard
 # stops so a runaway extraction cannot bloat the payload.
-MAX_SKILLS = 30
+# MAX_SKILLS was 30 and that cap SWALLOWED confirmed facts: a CV whose
+# skill list was already full (30 entries, many of them fragments from the
+# PDF split) rejected every new skill with a silent ``skipped``, and the
+# user was told nothing while the chat had just said "anoto el uso diario
+# de Claude y Cursor". A confirmed skill is the user's own truth and must
+# always land; the exporter's skill guard already cleans the list for
+# display, so the cap can be generous.
+MAX_SKILLS = 60
 MAX_SKILLS_PER_PATCH = 10
 MAX_EXPERIENCE_NOTES = 10
 MAX_LANGUAGES = 10

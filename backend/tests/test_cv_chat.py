@@ -461,6 +461,38 @@ class TestApplyPatch:
         assert applied == 0
         assert skipped == 1
 
+    def test_a_confirmed_skill_lands_even_with_a_long_skill_list(self):
+        """Una habilidad confirmada SIEMPRE se guarda.
+
+        Regresión: el tope de habilidades (30) coincidía con el tamaño
+        de la lista de un CV real, así que la habilidad que el chat
+        acababa de confirmar ("uso a diario Claude") se descartaba en
+        silencio mientras el chat decía haberla guardado.
+        """
+        structured = dict(
+            STRUCTURED,
+            skills=[f"Skill {index}" for index in range(30)],
+        )
+        data, applied, skipped = apply_patch(structured, {"skills_add": ["Claude"]})
+
+        assert applied == 1
+        assert skipped == 0
+        assert "Claude" in data["skills"]
+
+    def test_a_skill_is_skipped_when_the_list_is_full(self):
+        """Con la lista llena, la habilidad se omite (y se reporta)."""
+        from app.services.cv_patch import MAX_SKILLS
+
+        structured = dict(
+            STRUCTURED,
+            skills=[f"Skill {index}" for index in range(MAX_SKILLS)],
+        )
+        data, applied, skipped = apply_patch(structured, {"skills_add": ["Claude"]})
+
+        assert applied == 0
+        assert skipped == 1
+        assert "Claude" not in data["skills"]
+
 
 # === Agent turn parser ===
 
@@ -614,6 +646,72 @@ class TestRunChatTurn:
         assert "NUNCA preguntes por email, teléfono, ciudad" in system
 
     @pytest.mark.asyncio
+    async def test_the_agent_must_cover_every_requirement(self):
+        """La entrevista pide TODOS los requisitos de la vacante que el CV
+        no muestra: las brechas del usuario tienen que salir como
+        preguntas, no quedarse sin preguntar."""
+        provider = _FakeProvider(
+            {"reply": "", "question": "¿Usaste Django?", "done": False, "extracted": {}}
+        )
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=[],
+            locale="es",
+        )
+        system = provider.calls[0]["system"]
+        assert "COBERTURA COMPLETA" in system
+        # Y la herramienta confirmada va a skills_add, no a un bullet.
+        assert "skills_add" in system
+        # Las brechas confirmadas se piden en su propio campo.
+        assert "gaps_confirmed" in provider.calls[0]["schema"]["extracted"]
+
+    @pytest.mark.asyncio
+    async def test_the_confirmed_gaps_are_shown_to_the_agent(self):
+        """Una brecha ya confirmada no se vuelve a preguntar."""
+        provider = _FakeProvider(
+            {"reply": "", "question": "¿Algo más?", "done": False, "extracted": {}}
+        )
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=[],
+            locale="es",
+            known={"gaps_confirmed": ["Django", "Vue.js"]},
+        )
+        prompt = provider.calls[0]["user"]
+        assert "brechas ya confirmadas" in prompt
+        assert "Django" in prompt
+        assert "Vue.js" in prompt
+
+    @pytest.mark.asyncio
+    async def test_the_interview_closes_when_the_question_limit_is_reached(self):
+        """El tope de preguntas es determinista: la entrevista cierra,
+        aunque el modelo proponga otra pregunta."""
+        from app.services.cv_chat_agent import MAX_QUESTIONS
+
+        provider = _FakeProvider(
+            {"reply": "Cerramos", "question": "¿Otra cosa?", "done": False, "extracted": {}}
+        )
+        transcript = [
+            {"role": "agent", "text": f"¿Requisito {index}?"}
+            for index in range(MAX_QUESTIONS)
+        ]
+        turn = await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=transcript,
+            locale="es",
+        )
+        assert turn.done is True
+        assert turn.question == ""
+        # Y el prompt le avisa al modelo que cierre con las brechas.
+        assert "Límite de preguntas alcanzado" in provider.calls[0]["user"]
+
+    @pytest.mark.asyncio
     async def test_without_a_jd_there_is_no_interview(self):
         """Sin vacante no se pregunta nada y no se gasta una llamada al LLM."""
         provider = _FakeProvider(
@@ -647,17 +745,18 @@ class TestRunChatTurn:
 
     @pytest.mark.asyncio
     async def test_a_long_transcript_is_windowed_to_recent_messages(self):
-        """Entrevistas largas: solo las últimas 24 llegan al prompt.
+        """Entrevistas largas: solo las últimas 32 llegan al prompt.
 
-        Una JD real produjo una entrevista de 30+ mensajes; el agente
-        necesita la conversación reciente, no el historial completo.
+        Una JD real produjo una entrevista de 30+ mensajes y ahora la
+        cobertura de requisitos alarga la conversación: el agente
+        necesita la reciente, no el historial completo.
         """
         provider = _FakeProvider(
             {"reply": "", "question": "¿Siguiente?", "done": False, "extracted": {}}
         )
         transcript = [
             {"role": "agent", "text": f"Pregunta antigua numero {i}?"}
-            for i in range(1, 25)
+            for i in range(1, 34)
         ] + [{"role": "user", "text": "La respuesta mas reciente del usuario"}]
         await run_chat_turn(
             provider,
@@ -668,9 +767,9 @@ class TestRunChatTurn:
         )
         prompt = provider.calls[0]["user"]
         assert "La respuesta mas reciente del usuario" in prompt
-        # 25 mensajes -> la ventana de 24 descarta solo el más antiguo.
+        # 34 mensajes -> la ventana de 32 descarta los más antiguos.
         assert "Pregunta antigua numero 1?" not in prompt
-        assert "Pregunta antigua numero 24?" in prompt
+        assert "Pregunta antigua numero 33?" in prompt
 
     @pytest.mark.asyncio
     async def test_provider_errors_propagate(self):

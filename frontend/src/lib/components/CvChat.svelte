@@ -11,8 +11,10 @@
 	const dispatch = createEventDispatcher<{ done: { applied: number }; error: void }>();
 
 	/** Ventana de conversación que viaja al backend: coincide con
-	 * MAX_TRANSCRIPT_MESSAGES; el backend además recorta por su cuenta. */
-	const MAX_TRANSCRIPT = 24;
+	 * MAX_TRANSCRIPT_MESSAGES; el backend además recorta por su cuenta.
+	 * 32 mensajes = 16 turnos: la entrevista cubre TODOS los requisitos
+	 * de la vacante, no solo los primeros. */
+	const MAX_TRANSCRIPT = 32;
 
 	type UiMessage = ChatMessage & { id: number };
 
@@ -25,6 +27,7 @@
 	let failedStep: 'turn' | 'apply' | null = null;
 	let patch: CvChatPatch = {};
 	let applied: number | null = null;
+	let skipped: number | null = null;
 
 	$: done = applied !== null;
 
@@ -45,7 +48,8 @@
 				...(acc.experience_notes ?? []),
 				...(next.experience_notes ?? [])
 			],
-			languages_add: [...(acc.languages_add ?? []), ...(next.languages_add ?? [])]
+			languages_add: [...(acc.languages_add ?? []), ...(next.languages_add ?? [])],
+			gaps_confirmed: [...(acc.gaps_confirmed ?? []), ...(next.gaps_confirmed ?? [])]
 		};
 	}
 
@@ -81,6 +85,10 @@
 		try {
 			const res = await apiClient.cvChatApply(cvId, { patch });
 			applied = res.applied;
+			// Lo que el backend NO pudo escribir (habilidad repetida, tope de
+			// habilidades, nota sin entrada) se le dice al usuario: un dato
+			// declarado y descartado en silencio es una mentira del chat.
+			skipped = res.skipped;
 			failedStep = null;
 			dispatch('done', { applied: res.applied });
 		} catch {
@@ -125,6 +133,11 @@
 				? $_('adapt.chat.doneMany', { values: { count: applied } })
 				: $_('adapt.chat.doneNone')}
 		</p>
+		{#if skipped !== null && skipped > 0}
+			<p class="cvchat__done cvchat__done--warn" role="status">
+				{$_('adapt.chat.doneSkipped', { values: { count: skipped } })}
+			</p>
+		{/if}
 	{/if}
 
 	{#if error}
@@ -202,6 +215,13 @@
 		border-radius: var(--radius-card);
 		color: var(--score-high-ink);
 		font-weight: 600;
+	}
+
+	.cvchat__done--warn {
+		margin-top: var(--space-2);
+		border-color: var(--score-mid-ink);
+		color: var(--score-mid-ink);
+		font-weight: 500;
 	}
 
 	.cvchat__error {

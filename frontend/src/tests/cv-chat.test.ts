@@ -217,8 +217,8 @@ describe('CvChat.svelte', () => {
 		});
 	});
 
-	it('recorta el transcript a la ventana reciente (24 mensajes)', async () => {
-		// Una entrevista por requisitos de la JD supera los 24 mensajes:
+	it('recorta el transcript a la ventana reciente (32 mensajes)', async () => {
+		// Una entrevista por requisitos de la JD supera los 32 mensajes:
 		// el cliente debe enviar solo la ventana reciente (el backend,
 		// además, recorta por su cuenta).
 		const LOOP_TURN = {
@@ -233,18 +233,89 @@ describe('CvChat.svelte', () => {
 		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(1));
 
 		const input = screen.getByLabelText(/tu respuesta/i) as HTMLInputElement;
-		for (let i = 1; i <= 26; i++) {
+		for (let i = 1; i <= 34; i++) {
 			await fireEvent.input(input, { target: { value: `respuesta ${i}` } });
 			await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
 			await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(i + 1));
 		}
 
 		const last = mockedNext.mock.calls[mockedNext.mock.calls.length - 1][1];
-		expect(last.transcript.length).toBeLessThanOrEqual(24);
+		expect(last.transcript.length).toBeLessThanOrEqual(32);
 		const texts = last.transcript.map((m) => m.text);
-		expect(texts).toContain('respuesta 26');
+		expect(texts).toContain('respuesta 34');
 		// La más antigua quedó fuera de la ventana (igualdad exacta:
 		// "respuesta 1" sería subcadena de "respuesta 10".."19").
 		expect(texts).not.toContain('respuesta 1');
+	});
+
+	it('avisa cuando un dato confirmado no se pudo guardar', async () => {
+		// Un dato declarado y descartado en silencio (habilidad repetida,
+		// tope de habilidades) es una mentira del chat: se le dice.
+		mockedNext
+			.mockResolvedValueOnce(FIRST_TURN)
+			.mockResolvedValueOnce(FINAL_TURN);
+		mockedApply.mockResolvedValueOnce({
+			structured: {} as import('$api/types').CVStructuredData,
+			applied: 1,
+			skipped: 2
+		});
+		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+
+		await waitFor(() => expect(screen.getByText('¿En qué ciudad vives?')).toBeTruthy());
+
+		const input = screen.getByLabelText(/tu respuesta/i) as HTMLInputElement;
+		await fireEvent.input(input, { target: { value: 'Vivo en Bogotá' } });
+		await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
+
+		await waitFor(() =>
+			expect(screen.getByText(/2 dato\(s\) no se pudieron guardar/)).toBeTruthy()
+		);
+	});
+
+	it('acumula las brechas confirmadas y las viaja al backend', async () => {
+		// Las brechas (requisitos que el usuario dice no tener) no son
+		// datos del CV: viajan como estado del chat para que el agente no
+		// pregunte dos veces y el cierre las liste.
+		mockedNext
+			.mockResolvedValueOnce(FIRST_TURN)
+			.mockResolvedValueOnce({
+				reply: 'Entendido, lo dejamos como brecha.',
+				question: '¿Algo más?',
+				done: false,
+				extracted: {
+					email: null,
+					phone: null,
+					location: null,
+					summary: null,
+					skills_add: [],
+					experience_notes: [],
+					gaps_confirmed: ['Django']
+				}
+			})
+			.mockResolvedValueOnce(THIRD_TURN);
+		mockedApply.mockResolvedValueOnce({
+			structured: {} as import('$api/types').CVStructuredData,
+			applied: 0,
+			skipped: 0
+		});
+		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+
+		await waitFor(() => expect(screen.getByText('¿En qué ciudad vives?')).toBeTruthy());
+
+		const input = screen.getByLabelText(/tu respuesta/i) as HTMLInputElement;
+		await fireEvent.input(input, { target: { value: 'No tengo Django' } });
+		await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
+
+		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(screen.getByText('¿Algo más?')).toBeTruthy());
+
+		await fireEvent.input(input, { target: { value: 'Nada más' } });
+		await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
+
+		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(3));
+		// El turno 3 lleva lo ya confirmado, brechas incluidas.
+		expect(mockedNext.mock.calls[2][1].extracted).toMatchObject({
+			gaps_confirmed: ['Django']
+		});
 	});
 });

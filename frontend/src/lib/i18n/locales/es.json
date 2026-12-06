@@ -343,6 +343,7 @@
       "retry": "Reintentar",
       "doneMany": "Listo: actualizamos tu CV con {count} datos nuevos.",
       "doneNone": "Tu CV ya cubre lo que pide la vacante. Puedes adaptar directo.",
+      "doneSkipped": "{count} dato(s) no se pudieron guardar en tu CV (ya estaban o el CV alcanzó el tope). Revísalo en Mi perfil.",
       "updated": "Tu CV quedó actualizado con lo que confirmaste en el chat.",
       "bypass": "Continuar sin completar",
       "bypassHint": "El asistente no está respondiendo. Puedes continuar con tu CV tal como está."

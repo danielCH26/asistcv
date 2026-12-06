@@ -343,6 +343,7 @@
       "retry": "Retry",
       "doneMany": "Done: we updated your CV with {count} new details.",
       "doneNone": "Your CV already covers what the vacancy asks for. You can adapt right away.",
+      "doneSkipped": "{count} detail(s) could not be saved to your CV (already there, or the CV hit the limit). Check it in My profile.",
       "updated": "Your CV was updated with what you confirmed in the chat.",
       "bypass": "Continue without completing",
       "bypassHint": "The assistant is not replying. You can continue with your CV as it is."

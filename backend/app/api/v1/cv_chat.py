@@ -70,6 +70,10 @@ class ChatPatchIn(BaseModel):
     languages_add: list[dict[str, Any]] = Field(
         default_factory=list, max_length=5
     )
+    # Requirements of the vacancy the user confirmed they do NOT have.
+    # They are chat state (the agent does not ask twice and the closing
+    # message lists them), not CV data, so they are not written to the CV.
+    gaps_confirmed: list[str] = Field(default_factory=list, max_length=20)
 
 
 class ChatNextRequest(BaseModel):

@@ -134,6 +134,9 @@ export interface CvChatPatch {
 	skills_add?: string[];
 	experience_notes?: { entry: string; bullet: string }[];
 	languages_add?: { name: string; level: string }[];
+	// Requisitos de la vacante que el usuario confirmó NO tener: el agente
+	// no vuelve a preguntarlos y el cierre los lista como brechas.
+	gaps_confirmed?: string[];
 }
 
 export interface CvChatNextResponse {
