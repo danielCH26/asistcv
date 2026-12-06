@@ -23,7 +23,6 @@
 	let selectedCvId: number | null = null;
 	let uploading = false;
 	let uploadError = '';
-	let editorOpen = false;
 	let editorCv: CVDetailLite | null = null;
 	let savingEditor = false;
 	let editorError = '';
@@ -32,7 +31,7 @@
 	let onboardingActive = false;
 	let onboardingStep = 1;
 
-	type CVDetailLite = { id: number; structured: Record<string, unknown> };
+	type CVDetailLite = { id: number; structured: CVStructuredData };
 
 	$: activeCv = cvs.find((cv) => cv.id === selectedCvId) ?? null;
 
@@ -118,7 +117,6 @@
 				await apiClient.createCvStructured(structured);
 				if (onboardingActive && onboardingStep === 2) gotoOnboardingStep(3);
 			}
-			editorOpen = false;
 			editorCv = null;
 			await loadCvs();
 		} catch (err) {
@@ -141,11 +139,19 @@
 	async function openEditor(cvId: number) {
 		try {
 			const detail = await apiClient.getCv(cvId);
-			editorCv = { id: detail.id, structured: detail.structured };
-			editorOpen = true;
+			editorCv = {
+				id: detail.id,
+				structured: detail.structured as unknown as CVStructuredData
+			};
+			editorError = '';
 		} catch (err) {
 			listError = err instanceof ApiError ? err.message : $_('cv.listError');
 		}
+	}
+
+	function closeEditor(): void {
+		editorCv = null;
+		editorError = '';
 	}
 
 	/** Descarga el CV seleccionado en el formato pedido (pdf / docx). */
@@ -232,6 +238,28 @@
 				{#if editorError}<p class="profile__error">{editorError}</p>{/if}
 			</details>
 
+			{#if editorCv}
+				<!-- El editor de EDICION va aparte del de creacion y con los
+				     datos del CV precargados (`initial`): abrirlo vacio y guardar
+				     pisaba la experiencia del CV con un PATCH casi vacio. El
+				     `{#key}` remonta el formulario por CV, así que `initial`
+				     vuelve a inicializar los campos. -->
+				{#key editorCv.id}
+					<section class="profile__editor-edit" aria-label={$_('cv.editTitle')}>
+						<h3>{$_('cv.editTitle')}</h3>
+						<CvStructuredForm
+							initial={editorCv.structured}
+							on:submit={handleEditorSubmit}
+							disabled={savingEditor}
+						/>
+						{#if editorError}<p class="profile__error" role="alert">{editorError}</p>{/if}
+						<button type="button" class="profile__editor-cancel" on:click={closeEditor}>
+							{$_('cv.editCancel')}
+						</button>
+					</section>
+				{/key}
+			{/if}
+
 			{#if cvs.length === 0}
 				<div class="empty-state profile__empty">{$_('cv.empty')}</div>
 			{:else}
@@ -278,6 +306,43 @@
 		margin: 0 0 var(--space-2);
 		font-size: var(--text-lg);
 		color: var(--color-ink-strong);
+	}
+
+	/* Editor de edición: caja propia para que quede claro qué CV se
+	   está tocando y cómo salir sin guardar. */
+	.profile__editor-edit {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		padding: var(--space-4);
+		border: var(--border-width) solid var(--color-action);
+		border-radius: var(--radius-card);
+		background: var(--color-surface);
+	}
+
+	.profile__editor-edit h3 {
+		margin: 0;
+		font-size: var(--text-md);
+		color: var(--color-ink-strong);
+	}
+
+	.profile__editor-cancel {
+		align-self: flex-start;
+		padding: var(--space-2) var(--space-4);
+		border: var(--border-width) solid var(--color-line);
+		border-radius: var(--radius-control);
+		background: var(--clay-fill);
+		color: var(--color-ink);
+		cursor: pointer;
+	}
+
+	.profile__editor-cancel:hover {
+		background: var(--color-surface-alt);
+	}
+
+	.profile__editor-cancel:focus-visible {
+		box-shadow: var(--clay-focus-ring);
+		outline: none;
 	}
 
 	.onboarding {

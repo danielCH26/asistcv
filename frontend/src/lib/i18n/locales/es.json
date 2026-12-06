@@ -151,6 +151,8 @@
     "useEditor": "Prefiero completar el editor estructurado",
     "empty": "Aún no tienes CV cargados.",
     "edit": "Editar",
+    "editTitle": "Editar CV",
+    "editCancel": "Cancelar edición",
     "delete": "Eliminar",
     "downloadLabel": "Descargar el CV seleccionado",
     "listError": "No se pudo cargar la lista de hojas de vida.",

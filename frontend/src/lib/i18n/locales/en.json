@@ -151,6 +151,8 @@
     "useEditor": "I'd rather fill in the structured editor",
     "empty": "You have no CVs uploaded yet.",
     "edit": "Edit",
+    "editTitle": "Edit CV",
+    "editCancel": "Cancel editing",
     "delete": "Delete",
     "downloadLabel": "Download the selected CV",
     "listError": "Could not load the CV list.",
