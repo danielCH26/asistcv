@@ -269,18 +269,29 @@ def _extract_language_names(text: str) -> list[str]:
     return languages
 
 
-# A continuation of a wrapped name: Titlecase words only, 1-4 of them.
-# Harvard templates break long names on a second line ("Daniel Elias" /
-# "Córdoba Howard"); the line below the name is usually the headline
-# ("Ingeniero de Automatización & Integraciones"), which carries
-# lowercase connectors or symbols and must NOT be absorbed into the name.
-_NAME_CONTINUATION_RE = re.compile(
-    r"^[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ'’]*(?:-[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ'’]*)*$"
+# A continuation of a wrapped name: 1-4 words, each one of —
+#   * a Titlecase word, optionally hyphenated ("Córdoba", "García-Pérez");
+#   * an ALL-CAPS word ("CÓRDONA HOWARD": many templates set the whole
+#     name in caps, so requiring Titlecase truncated those surnames);
+#   * a lowercase surname particle ("de", "del", "la", "van", "y"...).
+# The line below the name is usually the headline ("Ingeniero de
+# Automatización & Integraciones"), which carries symbols or role words
+# and must NOT be absorbed into the name.
+_TITLE_WORD_RE = re.compile(
+    r"[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ'’]*(?:-[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ'’]*)*"
+)
+_CAPS_WORD_RE = re.compile(
+    r"[A-ZÁÉÍÓÚÜÑ][A-ZÁÉÍÓÚÜÑ'’]*(?:-[A-ZÁÉÍÓÚÜÑ][A-ZÁÉÍÓÚÜÑ'’]*)*"
+)
+_NAME_PARTICLES = frozenset(
+    {"de", "del", "la", "las", "los", "y", "e", "da", "di", "van", "von"}
 )
 
 # Role words (ES/EN, accent-stripped, lowercase): a line carrying one of
 # these is a job headline, never a wrapped surname ("Software Engineer"
-# is Titlecase too — Titlecase alone cannot tell them apart).
+# is Titlecase too — Titlecase alone cannot tell them apart). This is
+# what lets ALL-CAPS lines into the name without swallowing all-caps
+# headlines like "INGENIERO DE AUTOMATIZACIÓN".
 _ROLE_WORDS = frozenset(
     {
         "ingeniero", "ingeniera", "engineer", "developer", "desarrollador",
@@ -299,12 +310,20 @@ def _strip_accents(text: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+def _is_name_word(word: str) -> bool:
+    """One word of a wrapped name: Titlecase, ALL-CAPS or a particle."""
+    bare = word[:-1] if word.endswith(".") else word
+    if bare in _NAME_PARTICLES:
+        return True
+    return bool(_TITLE_WORD_RE.fullmatch(bare) or _CAPS_WORD_RE.fullmatch(bare))
+
+
 def _is_name_continuation(line: str) -> bool:
     """Whether a line right below the name line continues the name."""
     words = line.split()
     if not 1 <= len(words) <= 4:
         return False
-    if not all(_NAME_CONTINUATION_RE.fullmatch(word) for word in words):
+    if not all(_is_name_word(word) for word in words):
         return False
     stripped = {word.lower() for word in _strip_accents(line.lower()).split()}
     return not stripped & _ROLE_WORDS

@@ -6,6 +6,8 @@ Tests:
 - pypdf fallback to pdfminer
 - No extractable text error
 """
+import pytest
+
 from app.services import pdf_parser
 
 
@@ -96,6 +98,63 @@ class TestBuildStructuredCV:
         text = "Maria José García-Pérez\nIngeniera de datos\nmaria@example.com"
         result = pdf_parser._build_structured_cv(text, "es")
         assert result["full_name"] == "Maria José García-Pérez"
+
+
+class TestNameFormatVariants:
+    """Corpus de formatos de nombre reales de CV.
+
+    Las hojas de vida de entrada no vienen todas en el mismo formato: el
+    nombre puede venir en una línea, partido en dos, en MAYÚSCULAS, con
+    partículas de apellido o con inicial de segundo nombre. El detector
+    debe entregar el nombre completo en todos esos casos y NO absorber
+    el titular profesional que suele ir debajo.
+    """
+
+    CONTACTO = "juan.perez@example.com\n+57 300 123 4567"
+
+    @pytest.mark.parametrize(
+        ("header", "expected"),
+        [
+            # Una línea, Titlecase.
+            ("Daniel Elias Córdoba Howard", "Daniel Elias Córdoba Howard"),
+            # Una línea, TODO EN MAYÚSCULAS.
+            ("DANIEL ELIAS CÓRDONA HOWARD", "DANIEL ELIAS CÓRDONA HOWARD"),
+            # Dos líneas, Titlecase (la plantilla Harvard del caso real).
+            ("Daniel Elias\nCórdoba Howard", "Daniel Elias Córdoba Howard"),
+            # Dos líneas, TODO EN MAYÚSCULAS.
+            ("DANIEL ELIAS\nCÓRDONA HOWARD", "DANIEL ELIAS CÓRDONA HOWARD"),
+            # Dos líneas con mayúsculas mezcladas entre líneas.
+            ("DANIEL ELIAS\nCórdoba Howard", "DANIEL ELIAS Córdoba Howard"),
+            # Partícula de apellido en la segunda línea.
+            ("Daniel Elias\nde la Córdoba Howard", "Daniel Elias de la Córdoba Howard"),
+            # Inicial de segundo nombre con punto.
+            ("Daniel E. Córdoba Howard", "Daniel E. Córdoba Howard"),
+            # Apellido compuesto con guion.
+            ("Maria José\nGarcía-Pérez Roldán", "Maria José García-Pérez Roldán"),
+        ],
+    )
+    def test_a_name_in_a_common_format_is_detected_whole(self, header, expected):
+        text = f"{header}\n{self.CONTACTO}"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == expected
+
+    @pytest.mark.parametrize(
+        "below",
+        [
+            # Titular con símbolo y rol.
+            "Ingeniero de Automatización & Integraciones",
+            # Titular en Titlecase con rol.
+            "Software Engineer",
+            # Titular EN MAYÚSCULAS con rol.
+            "INGENIERO DE AUTOMATIZACIÓN",
+            # Línea de contacto debajo del nombre.
+            "juan.perez@example.com",
+        ],
+    )
+    def test_a_headline_below_the_name_is_not_absorbed(self, below):
+        text = f"Daniel Elias Córdoba Howard\n{below}\n{self.CONTACTO}"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == "Daniel Elias Córdoba Howard"
 
 
 class TestParsePDF:
