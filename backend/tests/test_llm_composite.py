@@ -201,7 +201,11 @@ class TestChatEndpointWithTheComposite:
         try:
             response = await async_client.post(
                 f"/v1/cvs/{cv.id}/chat/next",
-                json={"jd_text": "", "transcript": [], "locale": "es"},
+                json={
+                    "jd_text": "Buscamos analista de datos con Power BI.",
+                    "transcript": [],
+                    "locale": "es",
+                },
             )
         finally:
             app_main.app.dependency_overrides.pop(get_chat_provider, None)
