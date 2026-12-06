@@ -71,6 +71,32 @@ class TestBuildStructuredCV:
         result = pdf_parser._build_structured_cv(text, "es")
         assert result["full_name"] == "Unknown"
 
+    def test_a_name_wrapped_on_two_lines_is_joined(self):
+        """Nombre partido en dos líneas: se une en un solo nombre completo.
+
+        Caso real: "Daniel Elias" / "Córdoba Howard" en la plantilla
+        Harvard dejaba el apellido fuera del CV adaptado.
+        """
+        text = "Daniel Elias\nCórdoba Howard\nIngeniero de Automatización & Integraciones\njuan@example.com"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == "Daniel Elias Córdoba Howard"
+
+    def test_the_headline_below_the_name_is_not_absorbed(self):
+        """El titular profesional debajo del nombre NO es parte del nombre.
+
+        "Ingeniero de Automatización..." lleva conectores en minúscula y
+        símbolos: no pasa el filtro de continuación.
+        """
+        text = "John Doe\nSoftware Engineer at Acme\njohn@example.com"
+        result = pdf_parser._build_structured_cv(text, "en")
+        assert result["full_name"] == "John Doe"
+
+    def test_a_single_line_full_name_stays_whole(self):
+        """Nombre completo en una sola línea: sin cambios."""
+        text = "Maria José García-Pérez\nIngeniera de datos\nmaria@example.com"
+        result = pdf_parser._build_structured_cv(text, "es")
+        assert result["full_name"] == "Maria José García-Pérez"
+
 
 class TestParsePDF:
     """Tests for full PDF parsing."""

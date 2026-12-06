@@ -5,6 +5,8 @@ Extracts raw text, detects locale, and builds structured CV data.
 Size limits are enforced by the upload endpoint (see api/v1/cvs.py).
 """
 import io
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from pypdf import PdfReader
@@ -267,6 +269,47 @@ def _extract_language_names(text: str) -> list[str]:
     return languages
 
 
+# A continuation of a wrapped name: Titlecase words only, 1-4 of them.
+# Harvard templates break long names on a second line ("Daniel Elias" /
+# "Córdoba Howard"); the line below the name is usually the headline
+# ("Ingeniero de Automatización & Integraciones"), which carries
+# lowercase connectors or symbols and must NOT be absorbed into the name.
+_NAME_CONTINUATION_RE = re.compile(
+    r"^[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ'’]*(?:-[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ'’]*)*$"
+)
+
+# Role words (ES/EN, accent-stripped, lowercase): a line carrying one of
+# these is a job headline, never a wrapped surname ("Software Engineer"
+# is Titlecase too — Titlecase alone cannot tell them apart).
+_ROLE_WORDS = frozenset(
+    {
+        "ingeniero", "ingeniera", "engineer", "developer", "desarrollador",
+        "desarrolladora", "analista", "analyst", "consultor", "consultora",
+        "consultant", "manager", "gerente", "disenador", "disenadora",
+        "designer", "arquitecto", "arquitecta", "architect", "cientifico",
+        "cientifica", "scientist", "especialista", "specialist", "tecnico",
+        "tecnica", "technician", "lead", "senior", "junior", "devops",
+        "data", "full", "stack",
+    }
+)
+
+
+def _strip_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _is_name_continuation(line: str) -> bool:
+    """Whether a line right below the name line continues the name."""
+    words = line.split()
+    if not 1 <= len(words) <= 4:
+        return False
+    if not all(_NAME_CONTINUATION_RE.fullmatch(word) for word in words):
+        return False
+    stripped = {word.lower() for word in _strip_accents(line.lower()).split()}
+    return not stripped & _ROLE_WORDS
+
+
 def _build_structured_cv(text: str, locale: str) -> dict:
     """Build structured CV data from extracted text.
 
@@ -275,8 +318,6 @@ def _build_structured_cv(text: str, locale: str) -> dict:
     keyword extractors in this module stay as the fallback for CVs
     without recognizable section headings.
     """
-    import re
-
     from app.services import cv_extractor
 
     lines = text.split("\n")
@@ -297,13 +338,30 @@ def _build_structured_cv(text: str, locale: str) -> dict:
     # the adapted Harvard document titled itself "CURRICULUM VITAE" and
     # the filename followed. Headings and document titles are rejected;
     # the digits/length rules stay (contact lines and dates are out).
+    #
+    # A name wrapped on the next line is absorbed: consecutive lines that
+    # also read as a person name AND are Titlecase-only words belong to
+    # the name ("Daniel Elias" / "Córdoba Howard" -> one full name). The
+    # headline below them fails the Titlecase test and stops the run.
     name = None
-    for line in lines[:5]:
-        line = line.strip()
+    top = [line.strip() for line in lines[:5]]
+    for idx, line in enumerate(top):
         if line and 2 <= len(line) <= 100 and not any(c.isdigit() for c in line):
             if not cv_extractor.looks_like_person_name(line):
                 continue
-            name = line
+            parts = [line]
+            for nxt in top[idx + 1 :]:
+                if (
+                    len(parts) >= 3
+                    or not nxt
+                    or not (2 <= len(nxt) <= 100)
+                    or any(c.isdigit() for c in nxt)
+                    or not cv_extractor.looks_like_person_name(nxt)
+                    or not _is_name_continuation(nxt)
+                ):
+                    break
+                parts.append(nxt)
+            name = " ".join(parts)
             break
 
     return cv_extractor.build_structured(
