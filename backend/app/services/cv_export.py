@@ -75,6 +75,7 @@ EXTENSIONS = {FORMAT_PDF: "pdf", FORMAT_DOCX: "docx"}
 HEADING_SUMMARY = "PERFIL PROFESIONAL"
 HEADING_EDUCATION = "EDUCACIÓN"
 HEADING_EXPERIENCE = "EXPERIENCIA PROFESIONAL"
+HEADING_PROJECTS = "PROYECTOS"
 HEADING_SKILLS = "HABILIDADES"
 HEADING_ACHIEVEMENTS = "LOGROS DESTACADOS"
 HEADING_PROGRAMS = "PROGRAMAS"
@@ -84,6 +85,7 @@ HEADING_LANGUAGES = "IDIOMAS"
 SECTION_ORDER = (
     "education",
     "experience",
+    "projects",
     "skills",
     "achievements",
     "programs",
@@ -315,6 +317,18 @@ def build_document(structured: dict[str, Any] | None) -> CVDoc:
         for key in ("location", "email", "phone")
         if data.get(key) not in (None, "", [], {})
     ]
+    # Enlaces (GitHub, portafolio, LinkedIn...): "Etiqueta: URL", o solo
+    # la URL cuando no traen etiqueta. Vienen del CV fuente (copia
+    # verbatim, como el resto de la identidad).
+    for link in data.get("links") or []:
+        if not isinstance(link, dict):
+            continue
+        url = str(link.get("url") or "").strip()
+        label = str(link.get("label") or "").strip()
+        if url and label:
+            contact_parts.append(f"{label}: {url}")
+        elif url:
+            contact_parts.append(url)
     doc.contact = [part for part in contact_parts if part]
 
     summary = data.get("summary") or data.get("headline") or ""
@@ -323,6 +337,9 @@ def build_document(structured: dict[str, Any] | None) -> CVDoc:
     builders: list[tuple[str, str, list[CVEntry]]] = [
         ("education", HEADING_EDUCATION, _build_education(data.get("education"))),
         ("experience", HEADING_EXPERIENCE, _build_experience(data.get("experience"))),
+        # Portafolio/proyectos: entradas tipo experiencia (título, labels
+        # y bullets) que la adaptación separó de la experiencia laboral.
+        ("projects", HEADING_PROJECTS, _build_experience(data.get("programs"))),
         ("skills", HEADING_SKILLS, _build_skills(data.get("skills"))),
         (
             "achievements",
@@ -759,7 +776,7 @@ def render_pdf(doc: CVDoc) -> bytes:
             continue
 
         for entry in entries:
-            if kind == "experience":
+            if kind in ("experience", "projects"):
                 # "Company – Role" in bold + italic, dates on the right.
                 company = escape(_sanitize(entry.company))
                 title = escape(_sanitize(entry.title))
@@ -927,7 +944,7 @@ def render_docx(doc: CVDoc) -> bytes:
             continue
 
         for entry in entries:
-            if kind == "experience":
+            if kind in ("experience", "projects"):
                 paragraph = document.add_paragraph()
                 if entry.company:
                     run = paragraph.add_run(entry.company)

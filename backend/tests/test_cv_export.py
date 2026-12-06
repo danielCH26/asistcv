@@ -41,6 +41,63 @@ STRUCTURED = {
 class TestBuildDocument:
     """The format-agnostic document model."""
 
+    def test_links_land_in_the_contact_line(self):
+        """Los enlaces (GitHub, portafolio) viajan en la línea de contacto."""
+        from app.services.cv_export import build_document
+
+        payload = dict(
+            STRUCTURED,
+            links=[
+                {"label": "GitHub", "url": "https://github.com/danielCH26"},
+                {"url": "https://daniel.dev"},
+            ],
+        )
+        doc = build_document(payload)
+
+        assert doc.contact == [
+            "Bogota, Colombia",
+            "ana.torres@example.com",
+            "+57 300 123 4567",
+            "GitHub: https://github.com/danielCH26",
+            "https://daniel.dev",
+        ]
+
+    def test_programs_render_as_a_projects_section(self):
+        """Los proyectos movidos a programs salen como seccion PROYECTOS,
+        con el mismo layout de experiencia (company - title, fechas)."""
+        from app.services.cv_export import (
+            HEADING_EXPERIENCE,
+            HEADING_PROJECTS,
+            build_document,
+        )
+
+        payload = dict(
+            STRUCTURED,
+            programs=[
+                {
+                    "title": "Pipeline de Prediccion",
+                    "company": "Santander Dataset",
+                    "dates": "",
+                    "description": "Pipeline automatizado de Machine Learning con PyTorch",
+                }
+            ],
+        )
+        doc = build_document(payload)
+
+        kinds = [kind for kind, _heading, _entries in doc.sections]
+        # Harvard order: la experiencia antes de los proyectos.
+        assert kinds.index("experience") < kinds.index("projects")
+        projects = next(
+            entries for kind, _heading, entries in doc.sections if kind == "projects"
+        )
+        assert projects[0].title == "Pipeline de Prediccion"
+        assert projects[0].company == "Santander Dataset"
+        assert projects[0].bullets == [
+            "Pipeline automatizado de Machine Learning con PyTorch"
+        ]
+        assert HEADING_PROJECTS
+        assert HEADING_EXPERIENCE
+
     def test_builds_sections_from_a_full_payload(self):
         from app.services.cv_export import (
             HEADING_EDUCATION,

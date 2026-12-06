@@ -100,6 +100,103 @@ class TestValidateAdaptationHappyPath:
         assert result.ok is True
         assert result.violations == []
 
+    def test_a_source_project_moved_to_programs_is_valid(self) -> None:
+        """El portfolio en programs cumple las mismas reglas que experience.
+
+        El modelo puede mover un proyecto del CV fuente a "programs";
+        titulo, empresa y bullets deben seguir trazando al CV fuente.
+        """
+        source = {
+            "full_name": "Jane Doe",
+            "experience": [
+                {
+                    "title": "Senior Backend Engineer",
+                    "company": "Acme",
+                    "dates": "2020-2024",
+                    "description": "Built Python services on AWS.",
+                },
+                {
+                    "title": "Santander Predictor",
+                    "company": "Santander Dataset",
+                    "dates": "",
+                    "description": "Built an ML pipeline with PyTorch.",
+                },
+            ],
+            "skills": ["Python", "AWS", "PyTorch"],
+            "education": [],
+            "languages": [],
+        }
+        adapted = {
+            "full_name": "Jane Doe",
+            "experience": [
+                {
+                    "title": "Senior Backend Engineer",
+                    "company": "Acme",
+                    "dates": "2020-2024",
+                    "description": "Built Python services on AWS.",
+                }
+            ],
+            "programs": [
+                {
+                    "title": "Santander Predictor",
+                    "company": "Santander Dataset",
+                    "dates": "",
+                    "description": "Built an ML pipeline with PyTorch.",
+                }
+            ],
+            "skills": ["Python", "AWS", "PyTorch"],
+            "education": [],
+            "languages": [],
+        }
+        result = validate_adaptation(source, adapted)
+        assert result.ok is True, result.violations
+
+    def test_programs_provenance_is_enforced(self) -> None:
+        """Un programa con datos ajenos al CV fuente se rechaza."""
+        source = {
+            "full_name": "Jane Doe",
+            "experience": [
+                {
+                    "title": "Engineer",
+                    "company": "Acme",
+                    "dates": "2020-2024",
+                    "description": "Built Python services on AWS.",
+                }
+            ],
+            "skills": ["Python", "AWS"],
+            "education": [],
+            "languages": [],
+        }
+        adapted = {
+            "full_name": "Jane Doe",
+            "experience": [
+                {
+                    "title": "Engineer",
+                    "company": "Acme",
+                    "dates": "2020-2024",
+                    "description": "Built Python services on AWS.",
+                }
+            ],
+            "programs": [
+                {
+                    "title": "Kubernetes Cluster",
+                    "company": "Invented Corp",
+                    "dates": "2025",
+                    "description": "Deployed a Kubernetes cluster on Azure.",
+                }
+            ],
+            "skills": ["Python", "AWS"],
+            "education": [],
+            "languages": [],
+        }
+        result = validate_adaptation(source, adapted)
+        assert result.ok is False
+        joined = " ".join(result.violations)
+        assert "program company 'Invented Corp' not present in source" in joined
+        assert "program title 'Kubernetes Cluster' not present in source" in joined
+        assert "program dates '2025' not present in source" in joined
+        assert "programs[0].description leaks token 'kubernetes'" in joined
+
     def test_skills_subset_of_source(self) -> None:
         """Adapted skills that are a subset of source skills validate."""
         source = {

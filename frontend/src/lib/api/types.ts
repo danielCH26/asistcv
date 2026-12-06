@@ -105,6 +105,8 @@ export interface CVStructuredData {
 	// `AdaptedCV.languages` both use `list[str]`). Legacy rows stored one
 	// dict per language, so both shapes are accepted.
 	languages?: (string | Record<string, unknown>)[];
+	// Enlaces de contacto (GitHub, portafolio, LinkedIn): {label, url}.
+	links?: Record<string, unknown>[];
 }
 
 export interface CVSummary {
@@ -269,6 +271,7 @@ export interface AdaptedCV {
 	skills: string[];
 	education?: Record<string, unknown>[];
 	languages?: string[];
+	programs?: AdaptedExperienceItem[];
 }
 
 export interface AdaptationRequest {

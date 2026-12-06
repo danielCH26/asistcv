@@ -30,6 +30,15 @@
 		.filter(Boolean)
 		.join(', ');
 
+	/** Enlaces: "GitHub: https://github.com/x, Portafolio: https://y". */
+	let linksText = (initial?.links ?? [])
+		.map((item: unknown) => {
+			const entry = item as { label?: string; url?: string };
+			return [entry.label, entry.url].filter(Boolean).join(': ');
+		})
+		.filter(Boolean)
+		.join(', ');
+
 	function parseLanguages(text: string): Array<string | { name: string; level: string }> {
 		return text
 			.split(',')
@@ -41,6 +50,24 @@
 				return level ? { name, level } : name;
 			})
 			.filter((item): item is string | { name: string; level: string } => item !== null);
+	}
+
+	function parseLinks(text: string): { label: string; url: string }[] {
+		return text
+			.split(',')
+			.map((part) => part.trim())
+			.filter((part) => part !== '')
+			.map((part) => {
+				// El URL lleva dos puntos ("https://"): se separa por el
+				// PRIMER dos puntos, no por todos.
+				const separator = part.indexOf(':');
+				if (separator === -1) return { label: part, url: '' };
+				return {
+					label: part.slice(0, separator).trim(),
+					url: part.slice(separator + 1).trim()
+				};
+			})
+			.filter((link) => link.label !== '' && link.url !== '');
 	}
 
 	/**
@@ -117,7 +144,8 @@
 				.split(',')
 				.map((s) => s.trim())
 				.filter((s) => s !== ''),
-			languages: parseLanguages(languagesText ?? '')
+			languages: parseLanguages(languagesText ?? ''),
+			links: parseLinks(linksText ?? '')
 		});
 	}
 </script>
@@ -154,6 +182,12 @@
 		{$_('cv.form.languages')}
 		<small>{$_('cv.form.languagesHint')}</small>
 		<input type="text" bind:value={languagesText} />
+	</label>
+
+	<label>
+		{$_('cv.form.links')}
+		<small>{$_('cv.form.linksHint')}</small>
+		<input type="text" bind:value={linksText} />
 	</label>
 
 	<label>

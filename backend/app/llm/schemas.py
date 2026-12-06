@@ -89,6 +89,14 @@ class AdaptedCV(BaseModel):
     languages: list[str] = Field(
         default_factory=list, description="Languages (verbatim from source)"
     )
+    programs: list[AdaptedExperienceItem] = Field(
+        default_factory=list,
+        description=(
+            "Portfolio/academic projects moved out of the work experience. "
+            "Same shape and honesty rules as experience entries; optional — "
+            "the model may omit it when the source CV has no projects."
+        ),
+    )
 
 
 class Embedding(BaseModel):

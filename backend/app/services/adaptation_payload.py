@@ -25,9 +25,10 @@ from __future__ import annotations
 from typing import Any
 
 # Fields copied verbatim from the source CV. The Harvard header block
-# (name + contact line) and the PERFIL PROFESIONAL paragraph are
-# rendered from exactly these keys (see ``cv_export.build_document``).
-_IDENTITY_FIELDS = ("full_name", "email", "phone", "location", "summary")
+# (name + contact line, including portfolio links) and the PERFIL
+# PROFESIONAL paragraph are rendered from exactly these keys (see
+# ``cv_export.build_document``).
+_IDENTITY_FIELDS = ("full_name", "email", "phone", "location", "summary", "links")
 
 
 def merge_source_identity(

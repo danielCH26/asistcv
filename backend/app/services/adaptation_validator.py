@@ -942,6 +942,7 @@ def _validate_descriptions(
     source_blob: str,
     source_claims: list[NumericClaim],
     adapted_experience: list[dict],
+    section: str | None = None,
 ) -> list[str]:
     """Token-level check on rewritten experience descriptions.
 
@@ -971,6 +972,7 @@ def _validate_descriptions(
     if not source_blob:
         return []
     violations: list[str] = []
+    section = section or "experience"
     for idx, exp in enumerate(adapted_experience or []):
         desc = exp.get("description") or ""
         if not desc:
@@ -979,7 +981,7 @@ def _validate_descriptions(
             if _is_backed_by_source(claim, source_claims):
                 continue
             violations.append(
-                f"experience[{idx}].description contains unverified metric '{claim.surface}'"
+                f"{section}[{idx}].description contains unverified metric '{claim.surface}'"
             )
         norm_desc = normalize(desc)
         tokens = norm_desc.split()
@@ -993,7 +995,7 @@ def _validate_descriptions(
             if token in source_blob:
                 continue
             violations.append(
-                f"experience[{idx}].description leaks token '{token}'"
+                f"{section}[{idx}].description leaks token '{token}'"
             )
     return violations
 
@@ -1096,6 +1098,31 @@ def validate_adaptation(
             source_blob,
             source_claims,
             adapted.get("experience", []) or [],
+        )
+    )
+
+    # Portfolio/projects ("programs"): same honesty rules as experience —
+    # the model may MOVE a source project there, but its metadata and
+    # bullets must trace back to the source CV exactly like a job.
+    for exp in adapted.get("programs", []) or []:
+        company = exp.get("company") or ""
+        norm_company = normalize(company)
+        if norm_company and not _is_substring_of(norm_company, source_companies):
+            violations.append(f"program company '{company}' not present in source")
+        title = exp.get("title") or ""
+        norm_title = normalize(title)
+        if norm_title and not _is_substring_of(norm_title, source_titles):
+            violations.append(f"program title '{title}' not present in source")
+        dates = exp.get("dates") or ""
+        norm_dates = normalize(dates)
+        if norm_dates and not _is_substring_of(norm_dates, source_dates):
+            violations.append(f"program dates '{dates}' not present in source")
+    violations.extend(
+        _validate_descriptions(
+            source_blob,
+            source_claims,
+            adapted.get("programs", []) or [],
+            section="programs",
         )
     )
 
