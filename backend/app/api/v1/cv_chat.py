@@ -71,9 +71,13 @@ class ChatPatchIn(BaseModel):
 
 class ChatNextRequest(BaseModel):
     jd_text: str = Field(default="", max_length=8000)
-    transcript: list[ChatMessageIn] = Field(
-        default_factory=list, max_length=MAX_TRANSCRIPT_MESSAGES
-    )
+    # The client sends its whole transcript and a vacancy-driven interview
+    # outgrows the window the agent needs (24): a real BairesDev-sized JD
+    # produced a 30+ message interview and the old max_length=24 here
+    # turned it into a 422 mid-conversation. The endpoint is the safety
+    # net: accept a generous hard cap (abuse bound) and keep only the most
+    # recent MAX_TRANSCRIPT_MESSAGES for the LLM turn.
+    transcript: list[ChatMessageIn] = Field(default_factory=list, max_length=200)
     locale: Literal["es", "en"] = "es"
     # What the chat has already extracted (the accumulated patch). The
     # backend subtracts it from the pending topics so the agent does not
@@ -136,7 +140,10 @@ async def chat_next(
             provider,
             structured=cv.structured or {},
             jd_text=jd_text,
-            transcript=[message.model_dump() for message in request.transcript],
+            transcript=[
+                message.model_dump()
+                for message in request.transcript[-MAX_TRANSCRIPT_MESSAGES:]
+            ],
             locale=request.locale,
             known=request.extracted or None,
         )

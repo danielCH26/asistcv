@@ -10,6 +10,10 @@
 
 	const dispatch = createEventDispatcher<{ done: { applied: number }; error: void }>();
 
+	/** Ventana de conversación que viaja al backend: coincide con
+	 * MAX_TRANSCRIPT_MESSAGES; el backend además recorta por su cuenta. */
+	const MAX_TRANSCRIPT = 24;
+
 	type UiMessage = ChatMessage & { id: number };
 
 	let messages: UiMessage[] = [];
@@ -51,7 +55,9 @@
 		try {
 			const res = await apiClient.cvChatNext(cvId, {
 				jd_text: jdText,
-				transcript: messages.map(({ role, text }) => ({ role, text })),
+				transcript: messages
+					.slice(-MAX_TRANSCRIPT)
+					.map(({ role, text }) => ({ role, text })),
 				locale,
 				// Lo ya extraído: el backend lo resta de los temas pendientes
 				// para que el asistente no pregunte otra vez lo mismo.

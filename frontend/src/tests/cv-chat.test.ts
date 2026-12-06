@@ -216,4 +216,35 @@ describe('CvChat.svelte', () => {
 			skills_add: ['Power BI']
 		});
 	});
+
+	it('recorta el transcript a la ventana reciente (24 mensajes)', async () => {
+		// Una entrevista por requisitos de la JD supera los 24 mensajes:
+		// el cliente debe enviar solo la ventana reciente (el backend,
+		// además, recorta por su cuenta).
+		const LOOP_TURN = {
+			reply: 'Ok.',
+			question: '¿Siguiente pregunta?',
+			done: false,
+			extracted: {} as Record<string, unknown>
+		};
+		mockedNext.mockResolvedValue(LOOP_TURN);
+
+		render(CvChat, { cvId: 7, jdText: 'Analista de datos con Power BI', locale: 'es' });
+		await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(1));
+
+		const input = screen.getByLabelText(/tu respuesta/i) as HTMLInputElement;
+		for (let i = 1; i <= 26; i++) {
+			await fireEvent.input(input, { target: { value: `respuesta ${i}` } });
+			await fireEvent.click(screen.getByRole('button', { name: /enviar/i }));
+			await waitFor(() => expect(mockedNext).toHaveBeenCalledTimes(i + 1));
+		}
+
+		const last = mockedNext.mock.calls[mockedNext.mock.calls.length - 1][1];
+		expect(last.transcript.length).toBeLessThanOrEqual(24);
+		const texts = last.transcript.map((m) => m.text);
+		expect(texts).toContain('respuesta 26');
+		// La más antigua quedó fuera de la ventana (igualdad exacta:
+		// "respuesta 1" sería subcadena de "respuesta 10".."19").
+		expect(texts).not.toContain('respuesta 1');
+	});
 });

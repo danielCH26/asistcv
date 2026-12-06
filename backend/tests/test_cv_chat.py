@@ -573,6 +573,33 @@ class TestRunChatTurn:
         assert provider.calls == []
 
     @pytest.mark.asyncio
+    async def test_a_long_transcript_is_windowed_to_recent_messages(self):
+        """Entrevistas largas: solo las últimas 24 llegan al prompt.
+
+        Una JD real produjo una entrevista de 30+ mensajes; el agente
+        necesita la conversación reciente, no el historial completo.
+        """
+        provider = _FakeProvider(
+            {"reply": "", "question": "¿Siguiente?", "done": False, "extracted": {}}
+        )
+        transcript = [
+            {"role": "agent", "text": f"Pregunta antigua numero {i}?"}
+            for i in range(1, 25)
+        ] + [{"role": "user", "text": "La respuesta mas reciente del usuario"}]
+        await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=transcript,
+            locale="es",
+        )
+        prompt = provider.calls[0]["user"]
+        assert "La respuesta mas reciente del usuario" in prompt
+        # 25 mensajes -> la ventana de 24 descarta solo el más antiguo.
+        assert "Pregunta antigua numero 1?" not in prompt
+        assert "Pregunta antigua numero 24?" in prompt
+
+    @pytest.mark.asyncio
     async def test_provider_errors_propagate(self):
         provider = _FakeProvider(RuntimeError("groq down"))
         with pytest.raises(RuntimeError):
@@ -754,6 +781,36 @@ class TestChatEndpoints:
         assert body["done"] is True
         assert body["question"] == ""
         assert provider.calls == []
+
+    @pytest.mark.asyncio
+    async def test_next_accepts_transcripts_longer_than_the_window(
+        self, async_client, clean_db, override_get_session
+    ):
+        """La ventana la aplica el backend, no un 422 al cliente.
+
+        Una entrevista real de 30+ mensajes moría con 422 porque el esquema
+        capaba el transcript exactamente en la ventana del agente.
+        """
+        user, cv = await _seed_user_and_cv(clean_db, "chatlong@example.com")
+        provider = _FakeProvider(
+            {"reply": "Gracias", "question": "¿Siguiente?", "done": False, "extracted": {}}
+        )
+        transcript = [
+            {"role": "agent" if i % 2 == 0 else "user", "text": f"mensaje {i}"}
+            for i in range(30)
+        ]
+
+        async with _override_current_user(user), _override_chat_provider(provider):
+            response = await async_client.post(
+                f"/v1/cvs/{cv.id}/chat/next",
+                json={"jd_text": JD, "transcript": transcript, "locale": "es"},
+            )
+
+        assert response.status_code == 200
+        # Al modelo solo llega la ventana reciente.
+        prompt = provider.calls[0]["user"]
+        assert "mensaje 29" in prompt
+        assert "mensaje 0" not in prompt
 
     @pytest.mark.asyncio
     async def test_next_maps_provider_errors_to_502(
