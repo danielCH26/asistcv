@@ -152,6 +152,63 @@ def _norm_tokens(text: str) -> set[str]:
     return set(cleaned.split())
 
 
+def _agent_questions(transcript: list[dict[str, Any]]) -> list[str]:
+    """The agent's questions, in order (the acks are not questions)."""
+    return [
+        str(message.get("text") or "").strip()
+        for message in transcript
+        if str(message.get("role") or "").strip().lower() == "agent"
+        and str(message.get("text") or "").strip().endswith("?")
+    ]
+
+
+def _repeats_previous(question: str, transcript: list[dict[str, Any]]) -> bool:
+    """Whether the new question is the previous question again.
+
+    The model sometimes re-asks a requirement it just asked (the user
+    already answered it): the interview then burns a turn on a question
+    the user has seen. The check is deterministic (word overlap with the
+    last question asked), not a model decision.
+    """
+    questions = _agent_questions(transcript)
+    if not questions:
+        return False
+    previous = _norm_tokens(questions[-1])
+    current = _norm_tokens(question)
+    if not previous or not current:
+        return False
+    overlap = len(previous & current) / len(previous | current)
+    return overlap >= 0.5
+
+
+def _confirmed_gaps(
+    known: dict[str, Any] | None, turn: ChatTurn
+) -> list[str]:
+    """The vacancy requirements the user confirmed they do NOT have."""
+    gaps: list[str] = []
+    for source in (
+        (known or {}).get("gaps_confirmed") or [],
+        turn.extracted.gaps_confirmed or [],
+    ):
+        for raw in source:
+            gap = str(raw).strip()
+            if gap and gap not in gaps:
+                gaps.append(gap)
+    return gaps
+
+
+GAPS_CLOSING = {
+    "es": (
+        "Estos son los requisitos de la vacante que te faltan (brechas "
+        "honestas de tu CV frente a esta vacante): {gaps}."
+    ),
+    "en": (
+        "These are the vacancy requirements you are missing (honest gaps "
+        "in your CV for this vacancy): {gaps}."
+    ),
+}
+
+
 def _asked_questions(transcript: list[dict[str, Any]]) -> int:
     """How many questions the agent has asked so far.
 
@@ -159,12 +216,7 @@ def _asked_questions(transcript: list[dict[str, Any]]) -> int:
     and the question as two separate messages, so every agent message
     would double the count.
     """
-    return sum(
-        1
-        for message in transcript
-        if str(message.get("role") or "").strip().lower() == "agent"
-        and str(message.get("text") or "").strip().endswith("?")
-    )
+    return len(_agent_questions(transcript))
 
 
 def _stuck_note(transcript: list[dict[str, Any]]) -> str:
@@ -179,12 +231,7 @@ def _stuck_note(transcript: list[dict[str, Any]]) -> str:
     acknowledgement and the question as two separate messages, so counting
     every agent message would fire the warning on every single turn.
     """
-    questions = [
-        str(message.get("text") or "").strip()
-        for message in transcript
-        if str(message.get("role") or "").strip().lower() == "agent"
-        and str(message.get("text") or "").strip().endswith("?")
-    ]
+    questions = _agent_questions(transcript)
     if len(questions) < 2:
         return ""
     previous = _norm_tokens(questions[-2])
@@ -441,5 +488,20 @@ async def run_chat_turn(
         # The limit is deterministic: whatever the model answers, the
         # interview ends here with its closing message (the gaps the user
         # still has against the vacancy).
-        return ChatTurn(reply=turn.reply, question="", done=True, extracted=turn.extracted)
+        turn = ChatTurn(reply=turn.reply, question="", done=True, extracted=turn.extracted)
+    elif not turn.done and turn.question and _repeats_previous(turn.question, transcript):
+        # The model re-asked a requirement the user just answered: the
+        # interview closes instead of making the user answer the same
+        # question twice. The closing message lists the gaps.
+        turn = ChatTurn(reply=turn.reply, question="", done=True, extracted=turn.extracted)
+
+    gaps = _confirmed_gaps(known, turn)
+    if turn.done and gaps:
+        # The closing message always says what is still missing: the user
+        # asked for the interview to show the improvement points, and a
+        # model that only acknowledges the last answer would hide them.
+        template = GAPS_CLOSING.get(locale, GAPS_CLOSING["es"])
+        listing = template.format(gaps=", ".join(gaps))
+        if gaps[0].lower() not in turn.reply.lower():
+            turn.reply = f"{turn.reply} {listing}".strip()
     return turn

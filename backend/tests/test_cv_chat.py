@@ -688,8 +688,6 @@ class TestRunChatTurn:
 
     @pytest.mark.asyncio
     async def test_the_interview_closes_when_the_question_limit_is_reached(self):
-        """El tope de preguntas es determinista: la entrevista cierra,
-        aunque el modelo proponga otra pregunta."""
         from app.services.cv_chat_agent import MAX_QUESTIONS
 
         provider = _FakeProvider(
@@ -710,6 +708,72 @@ class TestRunChatTurn:
         assert turn.question == ""
         # Y el prompt le avisa al modelo que cierre con las brechas.
         assert "Límite de preguntas alcanzado" in provider.calls[0]["user"]
+
+    @pytest.mark.asyncio
+    async def test_the_agent_does_not_ask_the_same_question_twice(self):
+        """Una pregunta repetida cierra la entrevista en vez de gastar
+        otro turno del usuario."""
+        provider = _FakeProvider(
+            {
+                "reply": "Entendido.",
+                "question": "¿Tienes experiencia con FastMCP, LangFuse u OpenRouter?",
+                "done": False,
+                "extracted": {},
+            }
+        )
+        transcript = [
+            {"role": "agent", "text": "¿Tienes experiencia con FastMCP, LangFuse u OpenRouter?"},
+            {"role": "user", "text": "No tengo esa experiencia."},
+        ]
+        turn = await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=transcript,
+            locale="es",
+        )
+        assert turn.done is True
+        assert turn.question == ""
+
+    @pytest.mark.asyncio
+    async def test_the_closing_message_lists_the_gaps(self):
+        """El cierre dice qué requisitos de la vacante faltan: los puntos
+        de mejora del CV."""
+        provider = _FakeProvider(
+            {"reply": "Listo, ya revisamos todo.", "question": "", "done": True, "extracted": {}}
+        )
+        turn = await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=[],
+            locale="es",
+            known={"gaps_confirmed": ["Django", "Vue.js"]},
+        )
+        assert turn.done is True
+        assert "Django" in turn.reply
+        assert "Vue.js" in turn.reply
+
+    @pytest.mark.asyncio
+    async def test_the_gaps_confirmed_in_the_last_answer_are_listed(self):
+        """La brecha que el usuario acaba de confirmar también se lista."""
+        provider = _FakeProvider(
+            {
+                "reply": "Entendido, lo anoto como una brecha.",
+                "question": "",
+                "done": True,
+                "extracted": {"gaps_confirmed": ["FastMCP"]},
+            }
+        )
+        turn = await run_chat_turn(
+            provider,
+            structured=STRUCTURED,
+            jd_text=JD,
+            transcript=[],
+            locale="es",
+        )
+        assert turn.done is True
+        assert "FastMCP" in turn.reply
 
     @pytest.mark.asyncio
     async def test_without_a_jd_there_is_no_interview(self):
