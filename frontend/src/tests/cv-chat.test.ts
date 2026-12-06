@@ -272,6 +272,36 @@ describe('CvChat.svelte', () => {
 		);
 	});
 
+	it('no dice que el CV cubre la vacante cuando hubo brechas confirmadas', async () => {
+		// Si el usuario solo confirmó brechas, el CV no cambia: el mensaje
+		// tiene que decirlo, no prometer que el CV ya cubre la vacante.
+		mockedNext.mockResolvedValueOnce({
+			reply: 'Entendido, lo anoto como una brecha.',
+			question: '',
+			done: true,
+			extracted: {
+				email: null,
+				phone: null,
+				location: null,
+				summary: null,
+				skills_add: [],
+				experience_notes: [],
+				gaps_confirmed: ['Django', 'Vue.js']
+			}
+		});
+		mockedApply.mockResolvedValueOnce({
+			structured: {} as import('$api/types').CVStructuredData,
+			applied: 0,
+			skipped: 0
+		});
+		render(CvChat, { cvId: 7, jdText: '', locale: 'es' });
+
+		await waitFor(() =>
+			expect(screen.getByText(/la vacante pide 2 cosas que confirmaste no tener/)).toBeTruthy()
+		);
+		expect(screen.queryByText(/Tu CV ya cubre lo que pide la vacante/)).toBeNull();
+	});
+
 	it('acumula las brechas confirmadas y las viaja al backend', async () => {
 		// Las brechas (requisitos que el usuario dice no tener) no son
 		// datos del CV: viajan como estado del chat para que el agente no

@@ -129,9 +129,13 @@
 
 	{#if applied !== null}
 		<p class="cvchat__done" role="status">
-			{applied > 0
-				? $_('adapt.chat.doneMany', { values: { count: applied } })
-				: $_('adapt.chat.doneNone')}
+			{#if applied > 0}
+				{$_('adapt.chat.doneMany', { values: { count: applied } })}
+			{:else if (patch.gaps_confirmed?.length)}
+				{$_('adapt.chat.doneGaps', { values: { count: patch.gaps_confirmed.length } })}
+			{:else}
+				{$_('adapt.chat.doneNone')}
+			{/if}
 		</p>
 		{#if skipped !== null && skipped > 0}
 			<p class="cvchat__done cvchat__done--warn" role="status">
