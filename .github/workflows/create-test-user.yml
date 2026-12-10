@@ -1,0 +1,210 @@
+name: Create Test User (sin pago)
+
+# Herramienta de operacion para crear (o corregir) una cuenta de prueba en
+# la base de produccion (Neon) y dejarle un plan activo, sin pasar por la
+# pasarela de pago.
+#
+# Por que hace falta: la API crea la cuenta sola la primera vez que alguien
+# entra con el codigo de correo, pero lo hace con `role = 'job_seeker'` y
+# `full_name` vacio, y no hay endpoint para cambiar el rol ni para fijar el
+# nombre completo. Para una cuenta de pruebas con rol y nombre reales hay
+# que escribir la fila directamente.
+#
+# Que escribe:
+#   - `public.users`      -> la cuenta (nombre, rol, correo verificado).
+#   - `public.subscriptions` -> plan activo con vigencia de 10 anos.
+#
+# Es idempotente: volver a correrlo con los mismos datos actualiza la fila
+# en vez de duplicarla. No toca ningun otro dato de la cuenta (no cambia
+# `clerk_id`, ni tokens, ni CVs, ni analisis).
+#
+# Uso: Actions -> Create Test User (sin pago) -> Run workflow
+#   - email:      correo de la cuenta
+#   - full_name:  nombre completo (como se va a ver en la app)
+#   - role:       job_seeker | recruiter
+#   - plan:       plan a activar
+#
+# Solo se puede lanzar manualmente y con permiso de escritura sobre el repo.
+# El secret NEON_DATABASE_URL es el de la base de produccion (Neon) y no se
+# imprime en los logs: psql lo recibe por variable de entorno.
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: 'Correo de la cuenta de prueba'
+        required: true
+        type: string
+      full_name:
+        description: 'Nombre completo'
+        required: true
+        type: string
+      role:
+        description: 'Rol de la cuenta'
+        required: true
+        default: recruiter
+        type: choice
+        options:
+          - job_seeker
+          - recruiter
+      plan:
+        description: 'Plan a activar'
+        required: true
+        default: recruiter_agency
+        type: choice
+        options:
+          - free
+          - job_seeker_monthly
+          - recruiter_starter
+          - recruiter_business
+          - recruiter_agency
+
+permissions: {}
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Crea la cuenta y activa el plan
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          EMAIL: ${{ inputs.email }}
+          FULL_NAME: ${{ inputs.full_name }}
+          ROLE: ${{ inputs.role }}
+          PLAN: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error title=Missing secret::NEON_DATABASE_URL no esta definido en este repositorio."
+            exit 1
+          fi
+
+          # Validacion estricta: el valor va a una sentencia SQL.
+          if ! printf '%s' "$EMAIL" | grep -Eq '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then
+            echo "::error title=Invalid email::El correo no tiene un formato valido."
+            exit 1
+          fi
+
+          if [ -z "${FULL_NAME// }" ]; then
+            echo "::error title=Invalid full_name::El nombre completo no puede ir vacio."
+            exit 1
+          fi
+
+          case "$ROLE" in
+            job_seeker|recruiter) ;;
+            *)
+              echo "::error title=Invalid role::El rol no pertenece al catalogo."
+              exit 1
+              ;;
+          esac
+
+          case "$PLAN" in
+            free|job_seeker_monthly|recruiter_starter|recruiter_business|recruiter_agency) ;;
+            *)
+              echo "::error title=Invalid plan::El plan no pertenece al catalogo."
+              exit 1
+              ;;
+          esac
+
+          # Contexto de servicio (app.current_user_id = '0'): es la unica via
+          # que pasa las politicas RLS de `subscriptions` (FORCE RLS, politica
+          # service_all). Sin esto el INSERT no ve ni una fila.
+          echo "== aplicando =="
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q \
+              --set=email="$EMAIL" --set=full_name="$FULL_NAME" \
+              --set=role="$ROLE" --set=plan="$PLAN" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+
+          -- 1) La cuenta: si ya existe se corrige (nombre y rol), si no se crea.
+          --    `email_verified_at` queda sellado en las cuentas nuevas: la
+          --    pasarela de pagos exige correo verificado para cobrar.
+          INSERT INTO public.users
+              (email, password_hash, clerk_id, role, full_name, locale,
+               email_verified_at, created_at, updated_at)
+          VALUES (:'email', NULL, NULL, :'role', :'full_name', 'es',
+                  NOW(), NOW(), NOW())
+          ON CONFLICT (email) DO UPDATE
+          SET full_name = EXCLUDED.full_name,
+              role = EXCLUDED.role,
+              updated_at = NOW();
+
+          -- 2) El plan: si ya habia fila activa, se actualiza en el sitio.
+          UPDATE public.subscriptions
+          SET plan = :'plan',
+              status = 'active',
+              current_period_start = NOW(),
+              current_period_end = NOW() + INTERVAL '10 years',
+              updated_at = NOW()
+          WHERE user_id = (SELECT id FROM public.users WHERE lower(email) = lower(:'email'))
+            AND status = 'active';
+
+          -- 3) Si no habia fila activa, se crea.
+          INSERT INTO public.subscriptions
+              (user_id, plan, status, current_period_start, current_period_end,
+               created_at, updated_at)
+          SELECT u.id, :'plan', 'active', NOW(), NOW() + INTERVAL '10 years',
+                 NOW(), NOW()
+          FROM public.users u
+          WHERE lower(u.email) = lower(:'email')
+            AND NOT EXISTS (
+                SELECT 1 FROM public.subscriptions s
+                WHERE s.user_id = u.id AND s.status = 'active'
+            );
+
+          COMMIT;
+          SQL
+
+          echo "== resultado =="
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -t -A -F ' | ' \
+              --set=email="$EMAIL" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+          SELECT u.id, u.email, u.full_name, u.role,
+                 COALESCE(u.email_verified_at::text, 'sin verificar'),
+                 s.plan, s.status, s.current_period_end::text
+          FROM public.users u
+          LEFT JOIN LATERAL (
+              SELECT plan, status, current_period_end
+              FROM public.subscriptions
+              WHERE user_id = u.id AND status = 'active'
+              LIMIT 1
+          ) s ON true
+          WHERE lower(u.email) = lower(:'email');
+          COMMIT;
+          SQL
+
+          # Segunda lectura con el contexto RLS del PROPIO usuario (id y rol
+          # reales), que es como lee la API: si la fila no aparece aqui, la
+          # app tampoco la va a ver aunque exista en la tabla.
+          row=$(psql "$DATABASE_URL" -q -t -A -F '|' -v ON_ERROR_STOP=1 --set=email="$EMAIL" <<'SQL'
+          BEGIN;
+          SET LOCAL app.current_user_id = '0';
+          SET LOCAL app.user_role = 'service';
+          SELECT id, role FROM public.users WHERE lower(email) = lower(:'email');
+          COMMIT;
+          SQL
+          )
+
+          uid="${row%%|*}"
+          urole="${row##*|}"
+
+          if [ -z "$uid" ]; then
+            echo "::error title=User not found::No se pudo leer la cuenta con ese correo."
+            exit 1
+          fi
+
+          echo "== lo que ve la propia cuenta (contexto RLS de usuario, id=$uid rol=$urole) =="
+          psql "$DATABASE_URL" -q -t -A -v ON_ERROR_STOP=1 <<SQL
+          BEGIN;
+          SET LOCAL app.current_user_id = '$uid';
+          SET LOCAL app.user_role = '$urole';
+          SELECT 'suscripciones activas visibles para el usuario: ' || count(*)
+          FROM public.subscriptions
+          WHERE user_id = $uid AND status = 'active';
+          COMMIT;
+          SQL
