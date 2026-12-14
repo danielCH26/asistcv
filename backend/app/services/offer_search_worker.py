@@ -97,19 +97,24 @@ REGLAS ESTRICTAS:
 2. DESCARTAR: publicaciones de personas (LinkedIn personal, X, Facebook, blogs personales, Reddit,
    foros), artículos, noticias, páginas de empresa sin una vacante concreta, portales de listado
    sin vacante, páginas de búsqueda de empleo y agregadores sin empresa identificable.
-3. Para cada oferta válida devuelve un objeto con:
+3. DESCARTAR también las PÁGINAS DE LISTADO: una pantalla que anuncia muchas vacantes
+   ("Now Hiring: 5,000 jobs", "50 Airflow Job Vacancies in Remote", "Empleos de Data Engineer").
+   Una vacante es UNA: la que publica una empresa concreta.
+4. Para cada oferta válida devuelve un objeto con:
    · "index": el índice del resultado tal como aparece en la lista.
-   · "company": el NOMBRE DE LA EMPRESA que publica la vacante (solo la empresa: sin "en", "@",
-     cargo, ubicación ni coletillas). No lo inventes: si no puedes identificar la empresa,
-     descarta el resultado.
+   · "company": el NOMBRE DE LA EMPRESA que CONTRATA (solo la empresa: sin "en", "@",
+     cargo, ubicación ni coletillas). NO puede ser el portal donde se publica: si la vacante
+     aparece en LinkedIn, Indeed, Glassdoor o similar, la empresa es la que contrata, no el
+     portal. Búscala en el título y en el contenido de la página. No la inventes: si no puedes
+     identificar a la empresa que contrata, descarta el resultado.
    · "title": el nombre del puesto, sin la empresa ni la ubicación (ej. "Senior Backend Engineer").
-4. Si el resultado trae el CONTENIDO de la página, úsalo: si no hay descripción del puesto ni
+5. Si el resultado trae el CONTENIDO de la página, úsalo: si no hay descripción del puesto ni
    requisitos, es una publicación o un listado, y se descarta. Publicar "We are hiring" no basta
    para que algo sea una vacante: tiene que ser el puesto de una empresa concreto.
-5. NO incluyas en la respuesta los resultados descartados.
-6. Responde ÚNICAMENTE con JSON válido:
+6. NO incluyas en la respuesta los resultados descartados.
+7. Responde ÚNICAMENTE con JSON válido:
    {"results": [{"index": 0, "company": "Acme Corp", "title": "Senior Backend Engineer"}]}
-7. Si NINGÚN resultado es una vacante publicada por una empresa, responde: {"results": []}"""
+8. Si NINGÚN resultado es una vacante publicada por una empresa, responde: {"results": []}"""
 
 _CLASSIFY_RESULTS_USER_TEMPLATE = """## Resultados de búsqueda:
 {results}
@@ -223,6 +228,82 @@ _BOARD_HOSTS = {
     "elempleo.com",
     "co.computrabajo.com",
 }
+
+# Nombres de portales: no son empresas que contratan. Cuando el LLM (o una
+# heuristica) devuelve uno de estos como "empresa", la oferta se atribuye a
+# quien publica la vacante, no al portal donde aparece.
+_PORTAL_COMPANY_NAMES = {
+    "linkedin",
+    "linkedin jobs",
+    "linkedin job",
+    "empleos de linkedin",
+    "empleos linkedin",
+    "indeed",
+    "glassdoor",
+    "ziprecruiter",
+    "monster",
+    "infojobs",
+    "computrabajo",
+    "elempleo",
+    "jobstreet",
+    "job site",
+    "jobsite",
+    "totaljobs",
+    "remoteok",
+    "weworkremotely",
+    "we work remotely",
+    "talents.vaia",
+    "vaia",
+    "jobicy",
+    "jooble",
+    "pracajobs",
+    "empleo.co",
+    "openc.work",
+    "recruit",
+    "recruitee",
+    "jobget",
+    "naukri",
+}
+
+# Paginas de listado: una pantalla con MUCHAS vacantes, no una vacante.
+_LISTING_URL_RE = re.compile(
+    r"(indeed\.[a-z.]+/q-|indeed\.[a-z.]+/jobs\?|/jobs\?|/jobs/search|"
+    r"/job-search|/vacancies\?|/jobs/remote-|/jobs/l/|/search/jobs)",
+    re.IGNORECASE,
+)
+
+# Titulos de listado: "50 Airflow Job Vacancies in Remote", "Now Hiring:
+# 5,000 Data Engineer Jobs". Un numero seguido de "jobs/vacancies" delata
+# una pantalla de resultados, no una vacante.
+_LISTING_TITLE_RE = re.compile(
+    r"^\s*(?:now\s+hiring:?\s*)?\d[\d.,]*\s+"
+    r"(?:[^\d]{0,40}?\b)?"
+    r"(?:jobs?|vacancies|vacantes|empleos|oportunidades|positions?)\b",
+    re.IGNORECASE,
+)
+
+
+def _es_url_de_listado(url: str) -> bool:
+    """True si la URL es una pantalla de listado, no la ficha de una vacante."""
+    return bool(_LISTING_URL_RE.search(url or ""))
+
+
+def _es_titulo_de_listado(title: str) -> bool:
+    """True si el titulo anuncia un conjunto de vacantes, no una vacante."""
+    return bool(_LISTING_TITLE_RE.match((title or "").strip()))
+
+
+def _es_nombre_de_portal(company: str) -> bool:
+    """True si el "nombre de empresa" es en realidad un portal de empleo."""
+    name = re.sub(r"\s+", " ", (company or "").strip().lower())
+    name = re.sub(r"[^a-z0-9áéíóúñ ]+", " ", name).strip()
+    if not name:
+        return True
+    if name in _PORTAL_COMPANY_NAMES:
+        return True
+    # "empleos de linkedin", "linkedin jobs" ya estan arriba; aqui solo
+    # cubrimos sufijos: "linkedin", "linkedin jobs".
+    return name.split(" ")[0] in _PORTAL_COMPANY_NAMES
 
 
 def _looks_like_role(text: str) -> bool:
@@ -401,11 +482,19 @@ def _con_empresa(
             # vacante, lo publica una persona y no una empresa.
             sin_empresa += 1
             continue
+        if _es_url_de_listado(r.url) or _es_titulo_de_listado(r.title):
+            # Una pantalla con muchas vacantes no es una vacante.
+            sin_empresa += 1
+            continue
+        # "LinkedIn" o "Indeed" no son empresas que contratan: si el LLM
+        # devolvio el portal como empresa, se busca la real en el titulo.
+        if _es_nombre_de_portal(r.company or ""):
+            r.company = ""
         if not r.company:
             company, title = _company_and_title_from_title(r.title)
             if not company:
                 company = _company_from_url(r.url)
-            if company:
+            if company and not _es_nombre_de_portal(company):
                 r.company = company
                 if title:
                     r.title = title

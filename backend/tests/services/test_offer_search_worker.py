@@ -1830,3 +1830,50 @@ class TestSearchQuality:
         prompt = classify_call.kwargs["user_prompt"]
         assert "Job description" in prompt
         assert "Responsibilities" in prompt
+
+    def test_listing_page_is_dropped(self) -> None:
+        """Una pantalla con muchas vacantes no es una vacante."""
+        from app.services.offer_search_worker import _con_empresa
+
+        resultados = [
+            OfferSearchResult(
+                title="50 Airflow Job Vacancies in Remote",
+                url="https://in.indeed.com/q-airflow-l-remote-jobs.html",
+                snippet="50 vacancies",
+                published_date=None,
+                company="Indeed",
+            ),
+            OfferSearchResult(
+                title="Data Engineer (Remote) at 7Seventy Recruiting",
+                url="https://www.linkedin.com/jobs/view/data-engineer-remote-4489766619",
+                snippet="Build pipelines",
+                published_date=None,
+                company="LinkedIn Jobs",
+            ),
+        ]
+
+        con, sin_empresa = _con_empresa(resultados)
+
+        assert sin_empresa == 1
+        assert len(con) == 1
+        # El portal no es la empresa: se atribuye a quien contrata.
+        assert con[0].company == "7Seventy Recruiting"
+
+    def test_portal_company_without_evidence_is_dropped(self) -> None:
+        """Si solo se sabe que es "LinkedIn", no se puede atribuir: se descarta."""
+        from app.services.offer_search_worker import _con_empresa
+
+        resultados = [
+            OfferSearchResult(
+                title="ETL Specialist en Infosys BPM",
+                url="https://cr.linkedin.com/jobs/view/etl-specialist-at-infosys-4186298325",
+                snippet="ETL",
+                published_date=None,
+                company="LinkedIn",
+            )
+        ]
+
+        con, sin_empresa = _con_empresa(resultados)
+
+        assert sin_empresa == 1
+        assert con == []
