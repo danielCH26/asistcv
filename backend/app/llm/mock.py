@@ -269,11 +269,37 @@ class MockProvider:
             Mock structured response following the schema hint.
         """
         # Detect the expected output type from the schema
+        if "query_en" in output_schema or "query_es" in output_schema:
+            # Refinamiento en dos mercados (global en ingles, regional en
+            # espanol): el mock devuelve una query por idioma.
+            if "python" in user_prompt.lower() or "fastapi" in user_prompt.lower():
+                return {
+                    "query_en": "Python FastAPI remote job opening",
+                    "query_es": "vacante Python FastAPI remoto",
+                }
+            return {
+                "query_en": "remote software developer job opening",
+                "query_es": "vacante desarrollador de software remoto",
+            }
+
         if "query" in output_schema:
             # Query refinement: return a refined query based on user prompt keywords
             if "python" in user_prompt.lower() or "fastapi" in user_prompt.lower():
                 return {"query": "Python FastAPI remote jobs"}
             return {"query": "remote software developer jobs"}
+
+        if "results" in output_schema:
+            # Clasificación de resultados: el mock no sabe qué empresa
+            # publica cada vacante, así que devuelve las tres primeras con
+            # una empresa de ejemplo. El pipeline completa lo que falte con
+            # las heurísticas.
+            return {
+                "results": [
+                    {"index": 0, "company": "Acme Corp", "title": "Software Engineer"},
+                    {"index": 1, "company": "Globex", "title": "Backend Engineer"},
+                    {"index": 2, "company": "Initech", "title": "DevOps Engineer"},
+                ]
+            }
 
         if "keep_indices" in output_schema:
             # Result classification: keep all results (default for mock)

@@ -448,7 +448,7 @@ class GroqProvider:
             system_prompt: System message defining the task and output format.
             user_prompt: User message with the input data.
             output_schema: Hint for the expected output shape
-                (e.g. {"query": str} or {"keep_indices": list}).
+                (e.g. {"query": str} or {"results": list}).
                 The schema is used for documentation only; the model uses
                 JSON-object mode which returns any valid JSON object.
             max_tokens: Per-call response token cap. When None, falls back

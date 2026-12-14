@@ -18,12 +18,29 @@ _DEFAULT_TIMEOUT = 12.0  # seconds
 
 @dataclass
 class OfferSearchResult:
-    """Normalized search result for job offers."""
+    """Normalized search result for job offers.
+
+    ``company`` no viene del proveedor: Tavily no lo entrega. Lo rellena el
+    pipeline (``offer_search_worker``) extrayendo la empresa que publica la
+    vacante, porque una oferta sin empresa atribuible no es una oferta de
+    empresa y no debe llegar al usuario.
+    """
 
     title: str
     url: str
     snippet: str
     published_date: str | None
+    company: str | None = None
+    search_query: str | None = None
+    """Query con la que se encontró el resultado (se persiste con la oferta)."""
+    raw_content: str | None = None
+    """Texto de la pagina tal como lo devuelve el proveedor.
+
+    El clasificador lo necesita: con solo el resumen, una publicacion de
+    LinkedIn y una pagina de vacante se ven igual y las dos sobreviven al
+    filtro. No cuesta creditos adicionales (Tavily solo lo cobra con
+    ``search_depth=advanced``).
+    """
 
 
 class OfferSearchError(Exception):
@@ -113,6 +130,7 @@ class TavilyOfferSearchClient:
         query: str,
         max_results: int = 10,
         include_domains: list[str] | None = None,
+        include_raw_content: bool = True,
     ) -> list[OfferSearchResult]:
         """Search for job offers and return normalized results.
 
@@ -122,6 +140,9 @@ class TavilyOfferSearchClient:
             include_domains: Optional list of domains to restrict the search to
                 (e.g. ["linkedin.com", "indeed.com"]). When None, Tavily
                 searches the open web without restriction.
+            include_raw_content: Ask the provider for the page text. It does
+                not cost extra credits, and it is what lets the classifier
+                tell a job posting from a social-media post.
         """
         if not self._api_key:
             raise ValueError("offer_search no configurado: falta TAVILY_API_KEY.")
@@ -133,6 +154,7 @@ class TavilyOfferSearchClient:
             "max_results": max_results,
             "search_depth": "basic",
             "include_answer": False,
+            "include_raw_content": include_raw_content,
         }
         # Only add include_domains when the caller explicitly sets it;
         # omitting the key lets Tavily use its default (no domain filter).
@@ -156,6 +178,7 @@ class TavilyOfferSearchClient:
                 url=item.get("url", ""),
                 snippet=item.get("content", ""),
                 published_date=item.get("published_date"),
+                raw_content=item.get("raw_content"),
             )
             for item in data.get("results", [])
         ]

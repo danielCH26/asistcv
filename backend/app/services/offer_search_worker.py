@@ -10,14 +10,20 @@ Flow
    ``skipped_stale=True`` (no Tavily call).
 3. Build the search query from the user's ``Profile.skills``.
 4. Call ``search_client.search(query)``.
-5. Rank each result by cosine similarity of its snippet embedding
+5. Classify with the LLM: keep only the vacancies a COMPANY publishes and
+   extract which company publishes each one. Without the LLM (or with a
+   malformed answer) the heuristics of the module take over.
+6. Drop every result that cannot be attributed to a company: those are
+   people's posts, and the product only surfaces company-published jobs.
+7. Rank each result by cosine similarity of its snippet embedding
    against the profile embedding (re-embed on-demand if NULL or model
    mismatch — mirrors the ``match.py`` pattern).
-6. Filter results below ``settings.offer_search_min_score``.
-7. Deduplicate by URL: ``SELECT url FROM job_offers WHERE owner_user_id``.
-8. Persist new ``JobOffer`` rows (status="new", ``search_query``).
-9. ``UPDATE users SET offer_preferences`` → ``last_offer_run_at = now()``.
-10. Structured log ``offer_search_run {found, new_offers, skipped_stale, user_id}``.
+8. Filter results below ``settings.offer_search_min_score``.
+9. Deduplicate by URL: ``SELECT url FROM job_offers WHERE owner_user_id``.
+10. Persist new ``JobOffer`` rows (status="new", ``search_query``,
+    ``company``).
+11. ``UPDATE users SET offer_preferences`` → ``last_offer_run_at = now()``.
+12. Structured log ``offer_search_run {found, new_offers, skipped_stale, user_id}``.
 
 RLS is respected throughout via ``set_rls_user``.
 
@@ -31,6 +37,7 @@ Errors
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -56,43 +63,357 @@ logger = get_logger("app.services.offer_search_worker")
 # LLM prompt constants for query refinement and result classification
 # ---------------------------------------------------------------------------
 
-_QUERY_REFINEMENT_SYSTEM = """Eres un asistente que genera queries de búsqueda para encontrar ofertas de empleo individuales.
+_QUERY_REFINEMENT_SYSTEM = """Eres un asistente que genera queries de búsqueda para encontrar
+vacantes publicadas por EMPRESAS.
 
 REGLAS ESTRICTAS:
 1. Usa SOLO las skills/experiencia del perfil del candidato. NO inventes skills.
-2. Genera UNA query corta y específica (máximo 10-12 palabras).
-3. La query debe buscar OFERTAS DE EMPLEO INDIVIDUALES, no portales de listado.
-4. Incluye términos como "job", "empleo", "hiring" para evitar artículos y threads.
+2. Genera DOS queries cortas y específicas (máximo 10-12 palabras cada una):
+   · "query_en": en inglés, para el mercado global de remoto.
+   · "query_es": en español, para el mercado hispanohablante.
+3. Cada query debe buscar VACANTES QUE PUBLICA UNA EMPRESA (su página de empleo, su tablero de
+   ofertas, o la ficha de una vacante en un portal donde se nombra a la empresa), NO publicaciones
+   de personas.
+4. Incluye términos como "vacante", "empleo", "hiring", "careers", "job opening" y "remote" en
+   AMBAS queries: así se llega a los portales de las empresas y a las vacantes remotas.
 5. No incluyas: "search", "page", "portal", "reddit", "forum".
-6. Responde ÚNICAMENTE con JSON válido: {"query": "..."}"""
+6. Responde ÚNICAMENTE con JSON válido: {"query_en": "...", "query_es": "..."}"""
 
 _QUERY_REFINEMENT_USER_TEMPLATE = """## Perfil del candidato:
 Skills: {skills}
 Experiencia: {experience}
 
-Genera una query de búsqueda específica para encontrar ofertas de empleo individuales."""
+Genera una query de búsqueda específica para encontrar vacantes publicadas por empresas."""
 
 _CLASSIFY_RESULTS_SYSTEM = """Eres un clasificador de resultados de búsqueda de empleo.
 
+De los resultados solo nos interesan las VACANTES QUE PUBLICA UNA EMPRESA. Todo lo demás se
+descarta: no son ofertas de empresa, son personas hablando.
+
 REGLAS ESTRICTAS:
-1. Clasifica cada resultado como oferta individual de empleo o NO-oferta.
-2. DESCARTAR: portales de listado (LinkedIn search page, Indeed search, Remote.co listing),
-   artículos de blog, posts de Reddit/Forums, páginas de empresa sin vacante específica.
-3. MANTENER: páginas específicas de UNA vacante con título, descripción, y requisitos.
-4. Incluye en keep_indices SOLO los índices que sean ofertas individuales.
-5. Responde ÚNICAMENTE con JSON válido: {"keep_indices": [0, 3, 7]}
-6. Si TODOS los resultados son no-ofertas, responde: {"keep_indices": []}"""
+1. Una oferta es válida si la EMPRESA que contrata está identificada y publica la vacante: su
+   página de empleo, su tablero de ofertas (Greenhouse, Lever, Ashby, Workable), o la ficha de una
+   vacante en un portal donde se nombra a la empresa.
+2. DESCARTAR: publicaciones de personas (LinkedIn personal, X, Facebook, blogs personales, Reddit,
+   foros), artículos, noticias, páginas de empresa sin una vacante concreta, portales de listado
+   sin vacante, páginas de búsqueda de empleo y agregadores sin empresa identificable.
+3. Para cada oferta válida devuelve un objeto con:
+   · "index": el índice del resultado tal como aparece en la lista.
+   · "company": el NOMBRE DE LA EMPRESA que publica la vacante (solo la empresa: sin "en", "@",
+     cargo, ubicación ni coletillas). No lo inventes: si no puedes identificar la empresa,
+     descarta el resultado.
+   · "title": el nombre del puesto, sin la empresa ni la ubicación (ej. "Senior Backend Engineer").
+4. Si el resultado trae el CONTENIDO de la página, úsalo: si no hay descripción del puesto ni
+   requisitos, es una publicación o un listado, y se descarta. Publicar "We are hiring" no basta
+   para que algo sea una vacante: tiene que ser el puesto de una empresa concreto.
+5. NO incluyas en la respuesta los resultados descartados.
+6. Responde ÚNICAMENTE con JSON válido:
+   {"results": [{"index": 0, "company": "Acme Corp", "title": "Senior Backend Engineer"}]}
+7. Si NINGÚN resultado es una vacante publicada por una empresa, responde: {"results": []}"""
 
 _CLASSIFY_RESULTS_USER_TEMPLATE = """## Resultados de búsqueda:
 {results}
 
-Identifica cuáles son ofertas de empleo individuales (mantener) y cuáles no (descartar)."""
+Identifica cuáles son vacantes publicadas por una EMPRESA (mantener, con su empresa y su puesto) y
+cuáles no (descartar)."""
 
 # Default minimum score for an offer to be persisted.
 _DEFAULT_MIN_SCORE = 40
 
 # Query template: interpolate the user's skills.
 _SEARCH_QUERY_TEMPLATE = "jobs for {skills} remote"
+
+
+# ---------------------------------------------------------------------------
+# Extracción de la empresa que publica la vacante
+# ---------------------------------------------------------------------------
+# La regla del producto es que las ofertas las publica una EMPRESA. El LLM
+# identifica esa empresa leyendo título, URL y snippet; estas heurísticas son
+# el respaldo cuando el LLM no está disponible (Groq es free tier y se
+# agota) o cuando su respuesta no trae la empresa.
+#
+# Sin empresa atribuible la oferta se descarta: es exactamente el caso de los
+# posts de personas que el usuario pidió no ver.
+
+# Palabras que delatan un cargo. Sirven para resolver el orden ambiguo de
+# "Cargo - Empresa" / "Empresa - Cargo": la parte que parece un cargo es el
+# cargo, la otra es la empresa.
+_ROLE_HINTS = (
+    "senior", "semi-senior", "junior", "lead", "principal", "staff", "intern",
+    "practicante", "pasante", "trainee", "aprendiz", "coordinator", "coordinador",
+    "developer", "engineer", "analyst", "designer", "architect", "consultant",
+    "specialist", "manager", "scientist", "devops", "sre", "qa", "software",
+    "backend", "frontend", "full stack", "web", "mobile", "data", "product",
+    "marketing", "sales", "technician", "support", "recruiter",
+    "desarrollador", "ingeniero", "analista", "diseñador", "arquitecto",
+    "consultor", "especialista", "gerente", "cientifico", "tecnico", "técnico",
+    "investigador", "promotor", "auxiliar", "ejecutor", "supervisor",
+)
+
+# "Empresa confidencial" no identifica a ninguna empresa: la oferta no se
+# puede atribuir a una empresa que publica empleo, así que no se guarda.
+_ANONYMOUS_COMPANY_RE = re.compile(
+    r"^(?:(?:empresa|company|compania|compañía)\s+)?"
+    r"(?:confidencial(?:e)?|anonymous|confidential|sin\s+empresa|oculto|hidden|n/?a)$",
+    re.IGNORECASE,
+)
+
+# Rótulos genéricos que no son empresas: "Oferta de empleo: vendedor" no
+# atribuye la vacante a ninguna empresa.
+_GENERIC_COMPANY_RE = re.compile(
+    r"^(?:ofertas?\s+de\s+(?:empleo|trabajo)|vacantes?|empleo|trabajo|"
+    r"se\s+busca|busco|buscamos|oportunidad(?:es)?|puesto|vacante)$",
+    re.IGNORECASE,
+)
+
+# Tokens que delatan una empresa (y no el nombre de una persona). Si el
+# sujeto de un anuncio lleva uno, es una empresa; si no, y encima son dos
+# palabras con mayúscula inicial, es una persona: "María González busca
+# devs" no es una oferta de empresa.
+_COMPANY_KEYWORDS = (
+    "corp", "corporation", "inc", "ltd", "llc", "s.a", "s.l", "srl", "group",
+    "grupo", "company", "co", "technologies", "technology", "tech", "labs",
+    "laboratories", "software", "solutions", "systems", "services", "global",
+    "industries", "digital", "analytics", "consulting", "agency", "studio",
+    "bank", "banco", "health", "media", "capital", "partners", "ventures",
+    "holdings", "enterprise", "data", "networks", "retail", "university",
+    "hospital", "foundation", "institute", "asociación", "association",
+)
+
+# Páginas personales: un post de una persona, no la vacante de una empresa.
+_PERSON_URL_RE = re.compile(
+    r"(linkedin\.com/(?:in|posts|profile)|facebook\.com|instagram\.com|"
+    r"reddit\.com|x\.com/|twitter\.com|medium\.com|substack\.com|blogspot\.|"
+    r"wordpress\.com|t\.me/)",
+    re.IGNORECASE,
+)
+
+# Tableros de ofertas de empresas (ATS): en la URL, el primer segmento es el
+# identificador de la empresa, así que el nombre se puede deducir.
+_ATS_HOSTS = {
+    "jobs.lever.co",
+    "boards.greenhouse.io",
+    "job-boards.greenhouse.io",
+    "jobs.ashbyhq.com",
+    "apply.workable.com",
+    "jobs.workable.com",
+    "careers.smartrecruiters.com",
+    "jobs.smartrecruiters.com",
+    "jobs.jobvite.com",
+    "careers.jobvite.com",
+}
+
+# Portales de empleo y agregadores: su URL no dice nada de la empresa (el
+# identificador es el de la vacante), así que no se pueden usar para deducirla.
+_BOARD_HOSTS = {
+    "linkedin.com",
+    "indeed.com",
+    "computrabajo.com.co",
+    "occtalent.com",
+    "remoteok.com",
+    "weworkremotely.com",
+    "glassdoor.com",
+    "ziprecruiter.com",
+    "monster.com",
+    "infojobs.net",
+    "pracajobs.pl",
+    "jobsite.co.uk",
+    "totaljobs.com",
+    "jobstreet.com",
+    "elempleo.com",
+    "co.computrabajo.com",
+}
+
+
+def _looks_like_role(text: str) -> bool:
+    """True si el texto parece el nombre de un cargo y no de una empresa."""
+    low = text.lower()
+    return any(hint in low for hint in _ROLE_HINTS)
+
+
+def _looks_like_person(name: str) -> bool:
+    """True si el texto parece el nombre de una persona y no de una empresa.
+
+    Solo se activa con dos palabras en mayúscula inicial y sin ninguna marca
+    de empresa: "María González" es una persona, "Acme Corp" y "Banco
+    Santander" son empresas. Ante la duda se descarta la oferta, porque
+    mostrar a una persona como empresa es justo lo que no debe pasar.
+    """
+    words = [w for w in re.split(r"\s+", name.strip()) if w]
+    if len(words) != 2:
+        return False
+    if not all(w[:1].isupper() for w in words):
+        return False
+    low = name.lower()
+    return not any(kw in low for kw in _COMPANY_KEYWORDS)
+
+
+def _clean_company(raw: str | None) -> str:
+    """Normaliza el nombre de la empresa.
+
+    Devuelve "" cuando el texto no identifica a una empresa (vacío, demasiado
+    largo, un rótulo anónimo como "Empresa confidencial" o genérico como
+    "Oferta de empleo"): en ese caso la oferta no es atribuible y el pipeline
+    la descarta.
+    """
+    if not raw:
+        return ""
+    name = re.sub(r"\s+", " ", raw).strip(" \t\r\n-–—|·:,")
+    # Quita la coletilla de modalidad o ubicación: "Acme Corp (Remote)".
+    name = re.sub(r"\s*[\(（][^)）]{0,40}[\)）]\s*$", "", name).strip()
+    if not name or len(name) > 120:
+        return ""
+    if _ANONYMOUS_COMPANY_RE.match(name) or _GENERIC_COMPANY_RE.match(name):
+        return ""
+    return name
+
+
+def _es_url_de_persona(url: str) -> bool:
+    """True si la URL es un perfil o un post personal, no la vacante de una empresa."""
+    return bool(_PERSON_URL_RE.search(url or ""))
+
+
+def _company_and_title_from_title(title: str) -> tuple[str, str]:
+    """Deduce la empresa y el puesto a partir del título del resultado.
+
+    Devuelve ("", "") cuando el título no nombra a una empresa. Formatos
+    reconocidos:
+
+      · "Senior Backend Engineer at Acme Corp" → ("Acme Corp", "Senior Backend Engineer")
+      · "Senior Backend Engineer, Acme Corp"    → ("Acme Corp", "Senior Backend Engineer")
+      · "Acme Corp - Senior Backend Engineer"    → ("Acme Corp", "Senior Backend Engineer")
+      · "Senior Backend Engineer - Acme Corp"    → ("Acme Corp", "Senior Backend Engineer")
+      · "Acme Corp está contratando un Backend"  → ("Acme Corp", "Backend")
+    """
+    raw = re.sub(r"\s+", " ", title or "").strip()
+    if not raw:
+        return "", ""
+
+    # "Cargo at Empresa" / "Cargo @ Empresa"
+    m = re.search(r"\s+(?:at|@)\s+(?P<company>[^,|·\-–—]+)$", raw, re.IGNORECASE)
+    if m:
+        company = _clean_company(m.group("company"))
+        if company:
+            return company, raw[: m.start()].strip(" ,;|-–—")
+
+    # "Empresa está contratando un Cargo" / "Empresa is hiring a Cargo"
+    m = re.match(
+        r"^(?P<company>.{2,80}?)\s+"
+        r"(?:está\s+contratando|esta\s+contratando|is\s+hiring|busca|buscamos|contrata)\s+"
+        r"(?:un|una|a|an|the)?\s*(?P<role>.+)$",
+        raw,
+        re.IGNORECASE,
+    )
+    if m:
+        subject = m.group("company").strip()
+        # "María González busca devs" es una persona buscando, no una empresa
+        # contratando: con el mismo patrón de texto, el sujeto decide.
+        if _looks_like_person(subject):
+            return "", ""
+        company = _clean_company(subject)
+        if company:
+            return company, m.group("role").strip(" ,;|-–—")
+
+    # "Cargo, Empresa" / "Cargo - Empresa" / "Empresa - Cargo" / "Empresa | Cargo"
+    m = re.match(r"^(?P<a>[^,|·\-–:]{2,80})\s*[,|·\-–:]\s*(?P<b>[^,|·\-–:]{2,80})$", raw)
+    if m:
+        a, b = m.group("a").strip(), m.group("b").strip()
+        if _looks_like_role(a) and not _looks_like_role(b):
+            company, role = b, a
+        elif _looks_like_role(b) and not _looks_like_role(a):
+            company, role = a, b
+        else:
+            # Sin pistas: los títulos de las páginas de empleo suelen venir
+            # como "Empresa - Cargo", así que la primera parte es la empresa.
+            company, role = a, b
+        company = _clean_company(company)
+        if company:
+            return company, role
+
+    return "", ""
+
+
+def _company_from_url(url: str) -> str:
+    """Deduce la empresa a partir de la URL, como último recurso.
+
+    Solo funciona en los tableros de ofertas de empresas (ATS), donde el primer
+    segmento de la URL es el identificador de la empresa ("jobs.lever.co/
+    acme-corp/…"). En los portales de empleo el identificador es el de la
+    vacante, así que no se intenta: sería inventar.
+    """
+    if not url:
+        return ""
+    m = re.match(r"^https?://([^/?#]+)(/[^?#]*)", url.strip(), re.IGNORECASE)
+    if not m:
+        return ""
+    host = m.group(1).lower().split(":")[0]
+    if host.startswith("www."):
+        host = host[4:]
+    path = m.group(2)
+
+    if host in _ATS_HOSTS:
+        slug = path.strip("/").split("/")[0]
+        if slug and slug.lower() not in _BOARD_HOSTS:
+            return _clean_company(slug.replace("-", " ").replace("_", " ").title())
+        return ""
+
+    # Un portal de empleo no dice nada de la empresa: su URL lleva el
+    # identificador de la vacante, no el nombre de quien contrata.
+    if _es_portal(host):
+        return ""
+
+    # Dominio propio de la empresa: "jobs.acme.com" → "Acme". Se excluyen las
+    # palabras genéricas de los dominios de empleo.
+    parts = host.split(".")
+    if len(parts) >= 2:
+        label = parts[-2] if parts[-2] not in ("com", "co", "com.co", "net", "org") else parts[0]
+        generic = {
+            "jobs", "job", "career", "careers", "work", "working", "employment",
+            "talent", "recruit", "recruiting", "hire", "hiring", "board",
+            "boards", "portal", "app", "apply", "hr", "people", "blog", "www",
+            "empleo", "trabajo", "vacantes",
+        }
+        if label and label not in generic and not label.endswith("jobs"):
+            return _clean_company(label.replace("-", " ").title())
+    return ""
+
+
+def _es_portal(host: str) -> bool:
+    """True si el host es un portal de empleo (no dice nada de la empresa)."""
+    return any(host == b or host.endswith("." + b) for b in _BOARD_HOSTS)
+
+
+def _con_empresa(
+    results: list[OfferSearchResult],
+) -> tuple[list[OfferSearchResult], int]:
+    """Deja solo los resultados atribuibles a una empresa.
+
+    Completa la empresa con las heurísticas cuando el LLM no la trajo y
+    devuelve también cuántos resultados quedaron fuera por no tener empresa:
+    son las publicaciones de personas y las páginas sin empresa, que es
+    justo lo que no debe llegar al usuario.
+    """
+    con: list[OfferSearchResult] = []
+    sin_empresa = 0
+    for r in results:
+        if _es_url_de_persona(r.url):
+            # Perfil o post personal: aunque el título parezca el de una
+            # vacante, lo publica una persona y no una empresa.
+            sin_empresa += 1
+            continue
+        if not r.company:
+            company, title = _company_and_title_from_title(r.title)
+            if not company:
+                company = _company_from_url(r.url)
+            if company:
+                r.company = company
+                if title:
+                    r.title = title
+        if r.company:
+            con.append(r)
+        else:
+            sin_empresa += 1
+    return con, sin_empresa
 
 
 # ---------------------------------------------------------------------------
@@ -192,21 +513,27 @@ async def run_offer_search(
     # Step 3a: build base query from skills + the user's stored filters.
     base_query = _build_query(profile, prefs.filters)
 
-    # Step 3b: optionally refine query with LLM.
+    # Step 3b: optionally refine query with LLM. The LLM returns one query
+    # per market (English and Spanish); both are searched and the results
+    # merged, so the candidate sees the global and the regional market.
     use_llm_query = getattr(settings, "offer_search_llm_query", True)
+    queries: list[str] = []
     if use_llm_query and llm_provider is not None:
-        query = await _refine_query_with_llm(llm_provider, profile)
-        # La query refinada no conoce los filtros del usuario: se aplican
-        # aqui para que no se pierdan.
-        query = _apply_filters(query, prefs.filters)
+        query_en, query_es = await _refine_query_with_llm(llm_provider, profile)
+        queries = [q for q in (query_en, query_es) if q]
         logger.info(
             "offer_search_query_refined",
             user_id=user_id,
             base_query=base_query,
-            refined_query=query,
+            refined_query=queries,
         )
-    else:
-        query = base_query
+    if not queries:
+        queries = [base_query]
+    # La query refinada no conoce los filtros del usuario: se aplican
+    # aqui para que no se pierdan.
+    queries = [_apply_filters(q, prefs.filters) for q in queries]
+    # Deduplicar: con dos idiomas la misma query puede repetirse.
+    queries = list(dict.fromkeys(queries))
 
     # top_n es "maximo de ofertas por corrida": acota tambien la busqueda
     # (y los creditos de Tavily que se gastan).
@@ -220,10 +547,18 @@ async def run_offer_search(
     if domains_setting and isinstance(domains_setting, str) and domains_setting.strip():
         include_domains = [d.strip() for d in domains_setting.split(",") if d.strip()]
 
-    # Step 5: Tavily search (errors propagate).
-    raw_results: list[OfferSearchResult] = await search_client.search(
-        query, max_results=max_results, include_domains=include_domains
-    )
+    # Step 5: Tavily search, one call per market (errors propagate).
+    raw_results: list[OfferSearchResult] = []
+    seen_urls: set[str] = set()
+    for q in queries:
+        for r in await search_client.search(
+            q, max_results=max_results, include_domains=include_domains
+        ):
+            if r.url in seen_urls:
+                continue
+            seen_urls.add(r.url)
+            r.search_query = q
+            raw_results.append(r)
     found = len(raw_results)
 
     if found == 0:
@@ -239,8 +574,10 @@ async def run_offer_search(
         )
         return OfferRunResult(found=0, new_offers=0, skipped_stale=False)
 
-    # Step 5b: optionally classify results with LLM to filter out portal pages.
+    # Step 5b: classify the results with the LLM — keep only the vacancies a
+    # COMPANY publishes and extract which company publishes each one.
     use_llm_classify = getattr(settings, "offer_search_llm_classify", True)
+    sin_empresa = 0
     if use_llm_classify and llm_provider is not None:
         raw_results = await _classify_results_with_llm(llm_provider, raw_results)
         logger.info(
@@ -263,6 +600,30 @@ async def run_offer_search(
             )
             return OfferRunResult(found=found, new_offers=0, skipped_stale=False)
 
+    # Step 5c: every offer must be attributable to a company. What cannot be
+    # attributed (people's posts, pages without a company) is discarded here:
+    # the product rule is that offers come from companies that publish jobs.
+    raw_results, sin_empresa = _con_empresa(raw_results)
+    if sin_empresa:
+        logger.info(
+            "offer_search_results_without_company",
+            user_id=user_id,
+            discarded=sin_empresa,
+            kept=len(raw_results),
+        )
+    found = len(raw_results)
+    if found == 0:
+        await _update_last_run_at(user_id, session_factory, prefs, now)
+        logger.info(
+            "offer_search_run",
+            user_id=user_id,
+            found=0,
+            new_offers=0,
+            skipped_stale=False,
+            duration_ms=round((time.monotonic() - t0) * 1000),
+        )
+        return OfferRunResult(found=found, new_offers=0, skipped_stale=False)
+
     # Step 6: profile embedding (re-embed on-demand).
     profile_emb = await _get_profile_embedding(
         profile, embedding_provider, settings, user_id
@@ -278,7 +639,7 @@ async def run_offer_search(
 
     # Step 8: persist new offers.
     new_offers = await _persist_offers(
-        user_id, to_persist, session_factory, query
+        user_id, to_persist, session_factory, queries[0] if queries else ""
     )
 
     # Step 9: record last run.
@@ -290,6 +651,7 @@ async def run_offer_search(
         user_id=user_id,
         found=found,
         new_offers=new_offers,
+        sin_empresa=sin_empresa,
         skipped_stale=False,
         duration_ms=duration_ms,
     )
@@ -372,9 +734,13 @@ def _as_text(value: Any) -> str:
 def _apply_filters(query: str, filters: dict[str, Any] | None) -> str:
     """Apply the user's stored offer filters to a search query.
 
-    ``remote_only=False`` drops the "remote" term; ``location`` is appended.
-    Applied to the refined query too — the LLM only sees the profile, so
-    without this the filters would be lost on every production run.
+    ``remote_only=True`` ENSURES the query carries "remote" (the LLM
+    refines the query from the profile alone and drops it often, which is
+    why on-site vacancies in India or Malaysia were reaching a candidate
+    who only wanted remote work); ``remote_only=False`` drops it;
+    ``location`` is appended. Applied to the refined query too — the LLM
+    only sees the profile, so without this the filters would be lost on
+    every production run.
     """
     filters = filters or {}
     remote_only = filters.get("remote_only")
@@ -382,6 +748,8 @@ def _apply_filters(query: str, filters: dict[str, Any] | None) -> str:
 
     if remote_only is False:
         query = query.replace(" remote", "", 1).replace("remote ", "", 1)
+    elif remote_only and "remote" not in query.lower():
+        query = f"{query} remote"
     if location and location.lower() not in query.lower():
         query = f"{query} {location}"
     return query
@@ -541,26 +909,39 @@ async def _persist_offers(
     search_query: str,
 ) -> int:
     """Persist new JobOffer rows (with their ranking score) and return the
-    count inserted."""
+    count inserted.
+
+    Only rows with a company are saved: an offer nobody can attribute to a
+    company is not one of the offers the product promises. The check is
+    repeated here (not only upstream) because this is the last gate before
+    the row reaches the database.
+    """
     if not ranked:
         return 0
 
+    guardadas = 0
     async with session_factory() as session:
         await set_rls_user(session, user_id, "job_seeker")
         for score, r in ranked:
+            if not r.company:
+                continue
             row = JobOffer(
                 owner_user_id=user_id,
                 title=r.title or "",
+                company=r.company,
                 url=r.url,
                 snippet=r.snippet or None,
                 published_date=r.published_date or None,
                 score=score,
                 status="new",
-                search_query=search_query,
+                # La query que trajo el resultado: con dos mercados puede
+                # ser distinta para cada oferta.
+                search_query=r.search_query or search_query,
             )
             session.add(row)
+            guardadas += 1
         await session.commit()
-        return len(ranked)
+        return guardadas
 
 
 async def _update_last_run_at(
@@ -599,11 +980,13 @@ async def _update_last_run_at(
 async def _refine_query_with_llm(
     llm_provider: LLMProvider,
     profile: Profile,
-) -> str:
+) -> tuple[str, str]:
     """Refine the search query using LLM based on profile skills/experience.
 
-    Uses the Groq provider's structured output pattern to generate a
-    targeted search query for finding individual job offers.
+    Returns a pair ``(query_en, query_es)``: the candidate's market is
+    global (English) and also Latin American (Spanish), and a single query
+    in one language misses half of it. The two are searched together and
+    the results merged.
 
     Falls back to the template-based query on any error.
     """
@@ -627,7 +1010,7 @@ async def _refine_query_with_llm(
         result = llm_provider.generate_structured(
             system_prompt=_QUERY_REFINEMENT_SYSTEM,
             user_prompt=user_prompt,
-            output_schema={"query": str},
+            output_schema={"query_en": str, "query_es": str},
         )
         # Support both sync and async providers
         if inspect.iscoroutine(result):
@@ -635,9 +1018,20 @@ async def _refine_query_with_llm(
         else:
             structured = result
 
-        refined_query = structured.get("query") if isinstance(structured, dict) else None
-        if refined_query and isinstance(refined_query, str) and refined_query.strip():
-            return refined_query.strip()
+        if isinstance(structured, dict):
+            query_en = structured.get("query_en")
+            query_es = structured.get("query_es")
+            # Compatibilidad: un proveedor puede devolver el formato viejo
+            # (una sola query) y esa query vale para los dos idiomas.
+            if not query_en and not query_es:
+                legacy = structured.get("query")
+                if isinstance(legacy, str) and legacy.strip():
+                    query_en = legacy.strip()
+                    query_es = legacy.strip()
+            en = query_en.strip() if isinstance(query_en, str) else ""
+            es = query_es.strip() if isinstance(query_es, str) else ""
+            if en or es:
+                return (en or es, es or en)
     except Exception as e:
         logger.warning(
             "offer_search_query_refine_failed",
@@ -646,21 +1040,29 @@ async def _refine_query_with_llm(
 
     # Fallback: use template query
     if skills_list:
-        return _SEARCH_QUERY_TEMPLATE.format(skills=" ".join(skills_list[:5]))
-    return "remote jobs for developers"
+        base = _SEARCH_QUERY_TEMPLATE.format(skills=" ".join(skills_list[:5]))
+    else:
+        base = "remote jobs for developers"
+    return (base, base)
 
 
 async def _classify_results_with_llm(
     llm_provider: LLMProvider,
     results: list[OfferSearchResult],
 ) -> list[OfferSearchResult]:
-    """Classify search results using LLM to filter out non-offer results.
+    """Classify search results keeping only the vacancies a COMPANY publishes.
 
-    Uses the Groq provider's structured output pattern to identify which
-    results are individual job offers vs portal pages, articles, etc.
+    The LLM answers with ``{"results": [{"index": 0, "company": "Acme Corp",
+    "title": "Senior Backend Engineer"}]}``: it decides which results are
+    company-published vacancies and says which company publishes each one.
 
-    Returns the filtered list of results (indices that are actual offers).
-    Falls back to returning all results on any error.
+    A result the LLM keeps but without an identifiable company is dropped
+    here: that is the case of a person's post, and the product rule is that
+    offers come from companies that publish jobs.
+
+    If the response does not come in this shape (provider error, another
+    format) the results are returned untouched and the next step completes
+    what it can with the heuristics — so a Groq outage never empties the list.
     """
     import inspect
 
@@ -670,9 +1072,16 @@ async def _classify_results_with_llm(
     # Build result descriptions for the LLM
     result_descriptions = []
     for i, r in enumerate(results):
-        result_descriptions.append(
-            f"[{i}] Title: {r.title}\nSnippet: {r.snippet[:200]}..."
+        desc = (
+            f"[{i}] Título: {r.title}\nURL: {r.url}\nSnippet: {(r.snippet or '')[:300]}"
         )
+        # El texto de la pagina es lo que distingue una vacante de una
+        # publicacion: con solo el snippet, un post de LinkedIn que copia
+        # la descripcion del puesto se cuela como si fuera una oferta.
+        raw = (r.raw_content or "").strip()
+        if raw:
+            desc += f"\nContenido de la página: {raw[:900]}"
+        result_descriptions.append(desc)
 
     user_prompt = _CLASSIFY_RESULTS_USER_TEMPLATE.format(
         results="\n\n".join(result_descriptions)
@@ -682,7 +1091,7 @@ async def _classify_results_with_llm(
         result = llm_provider.generate_structured(
             system_prompt=_CLASSIFY_RESULTS_SYSTEM,
             user_prompt=user_prompt,
-            output_schema={"keep_indices": list},
+            output_schema={"results": list},
         )
         # Support both sync and async providers
         if inspect.iscoroutine(result):
@@ -690,25 +1099,46 @@ async def _classify_results_with_llm(
         else:
             structured = result
 
-        if isinstance(structured, dict):
-            keep_indices = structured.get("keep_indices")
-            if isinstance(keep_indices, list):
-                # Filter results to only keep those with indices in keep_indices
-                filtered = [
-                    results[i]
-                    for i in keep_indices
-                    if isinstance(i, int) and 0 <= i < len(results)
-                ]
-                if filtered:
-                    return filtered
+        if isinstance(structured, dict) and isinstance(structured.get("results"), list):
+            kept: list[OfferSearchResult] = []
+            for entry in structured["results"]:
+                if not isinstance(entry, dict):
+                    continue
+                idx = _as_index(entry.get("index"))
+                if idx is None or not (0 <= idx < len(results)):
+                    continue
+                company = _clean_company(entry.get("company"))
+                if not company:
+                    # Sin empresa identificable esto no es una oferta de
+                    # empresa: se descarta.
+                    continue
+                r = results[idx]
+                r.company = company
+                title = entry.get("title")
+                if isinstance(title, str) and title.strip():
+                    r.title = title.strip()[:500]
+                kept.append(r)
+            return kept
     except Exception as e:
         logger.warning(
             "offer_search_classify_failed",
             error=str(e),
         )
 
-    # Fallback: return all results if classification fails
+    # Fallback: se devuelven todos los resultados y son las heurísticas del
+    # paso siguiente las que atribuyen la empresa.
     return results
+
+
+def _as_index(value: Any) -> int | None:
+    """Convierte el índice que devuelve el LLM en un int (None si no lo es)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value.strip())
+    return None
 
 
 # ---------------------------------------------------------------------------

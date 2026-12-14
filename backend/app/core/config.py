@@ -254,9 +254,16 @@ class Settings(BaseSettings):
     )
     # Comma-separated list of domains to restrict Tavily search to.
     # QA showed Tavily returns portal listing pages instead of individual offers,
-    # so we restrict to known job board domains by default.
+    # so we restrict to known job board domains by default. The ATS boards
+    # (Greenhouse, Lever, Ashby, Workable) are the ones where the company
+    # itself publishes the vacancy — the product only surfaces offers that
+    # come from a company, so those domains go first.
     offer_search_include_domains: str | None = Field(
-        default="linkedin.com,indeed.com,computrabajo.com.co,occtalent.com,remoteok.com,weworkremotely.com",
+        default=(
+            "boards.greenhouse.io,jobs.lever.co,jobs.ashbyhq.com,apply.workable.com,"
+            "linkedin.com,indeed.com,computrabajo.com.co,occtalent.com,"
+            "remoteok.com,weworkremotely.com"
+        ),
         validation_alias="OFFER_SEARCH_INCLUDE_DOMAINS",
         description="Comma-separated domains to restrict job search to (empty = open web)",
     )
@@ -267,12 +274,12 @@ class Settings(BaseSettings):
         validation_alias="OFFER_SEARCH_LLM_QUERY",
         description="Use LLM to refine search query before Tavily call",
     )
-    # LLM result classification: use LLM to filter out portal/listings pages
-    # and keep only individual job offers (default True).
+    # LLM result classification: keep only the vacancies a COMPANY publishes
+    # and extract which company publishes each one (default True).
     offer_search_llm_classify: bool = Field(
         default=True,
         validation_alias="OFFER_SEARCH_LLM_CLASSIFY",
-        description="Use LLM to filter non-offer results after Tavily",
+        description="Use LLM to keep only company-published vacancies and extract the company",
     )
 
     # Email delivery (offer notifications via email_service).
@@ -335,6 +342,12 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # Los campos con `validation_alias` (TAVILY_API_KEY, APP_ENV…) se leen
+        # del entorno por su alias, pero sin esto pydantic-settings IGNORA el
+        # kwarg con el nombre del campo al construir `Settings(tavily_api_key=…)`:
+        # el valor se quedaba en None y el catch-up de ofertas se convertía en
+        # un no-op silencioso. Con `populate_by_name` el kwarg vuelve a mandar.
+        populate_by_name=True,
     )
 
     @model_validator(mode="after")

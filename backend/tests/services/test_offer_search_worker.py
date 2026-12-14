@@ -15,7 +15,14 @@ from app.services.offer_search_client import OfferSearchResult
 # ---------------------------------------------------------------------------
 # Target
 # ---------------------------------------------------------------------------
-from app.services.offer_search_worker import OfferRunResult, run_offer_search
+from app.services.offer_search_worker import (
+    OfferRunResult,
+    _company_and_title_from_title,
+    _company_from_url,
+    _con_empresa,
+    _persist_offers,
+    run_offer_search,
+)
 
 # ---------------------------------------------------------------------------
 # Fixed reference time for deterministic staleness logic
@@ -57,19 +64,19 @@ def mock_search_client() -> AsyncMock:
     client.search = AsyncMock(
         return_value=[
             OfferSearchResult(
-                title="Python Developer",
+                title="Senior Python Developer at Acme Corp",
                 url="https://jobs.com/1",
                 snippet="We need a Python developer with FastAPI experience",
                 published_date="2024-01-15",
             ),
             OfferSearchResult(
-                title="Backend Engineer",
+                title="Backend Engineer at Globex",
                 url="https://jobs.com/2",
                 snippet="Django and PostgreSQL skills required",
                 published_date="2024-01-16",
             ),
             OfferSearchResult(
-                title="DevOps Role",
+                title="DevOps Role at Initech",
                 url="https://jobs.com/3",
                 snippet="Kubernetes and CI/CD pipeline experience",
                 published_date="2024-01-17",
@@ -897,10 +904,10 @@ class TestQueryRefinement:
 class TestResultClassification:
 
     @pytest.mark.asyncio
-    async def test_llm_filters_portal_results_when_enabled(
+    async def test_llm_keeps_only_company_offers_and_extracts_the_company(
         self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
     ):
-        """When llm_provider present and setting True, LLM filters out portal results."""
+        """The LLM decides which results are company-published and says which company."""
         mock_settings.offer_search_llm_query = False  # Disable query refinement to isolate classification
         mock_settings.offer_search_llm_classify = True
         profile = _make_profile(
@@ -914,10 +921,14 @@ class TestResultClassification:
             }
         )
 
-        # Mock LLM returns classification: keep indices 0 and 2, discard 1
+        # The LLM keeps results 0 and 2 (both published by a company) and
+        # names the company and the role of each one.
         mock_llm = AsyncMock()
         mock_llm.generate_structured = AsyncMock(return_value={
-            "keep_indices": [0, 2],
+            "results": [
+                {"index": 0, "company": "Acme Corp", "title": "Senior Python Developer"},
+                {"index": 2, "company": "Initech", "title": "DevOps Engineer"},
+            ],
         })
 
         async def fake_get(uid, fac):
@@ -941,11 +952,104 @@ class TestResultClassification:
         assert result.new_offers == 2
         mock_persist.assert_awaited_once()
 
+        # The company and the clean title travel with the offer.
+        ranked = mock_persist.await_args[0][1]
+        empresas = {r.company for _score, r in ranked}
+        assert empresas == {"Acme Corp", "Initech"}
+        titulos = {r.title for _score, r in ranked}
+        assert titulos == {"Senior Python Developer", "DevOps Engineer"}
+
+    @pytest.mark.asyncio
+    async def test_result_without_company_is_discarded(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """An offer the LLM cannot attribute to a company is not persisted."""
+        mock_settings.offer_search_llm_query = False
+        mock_settings.offer_search_llm_classify = True
+        profile = _make_profile(
+            embedding=[0.1] * 768,
+            embedding_model="gemini-embedding-001",
+        )
+        user = _make_user(
+            offer_preferences={
+                "frequency_hours": 24,
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
+            }
+        )
+
+        # The LLM keeps the result but does not say who publishes it: it is a
+        # person's post, so it must not reach the user.
+        mock_llm = AsyncMock()
+        mock_llm.generate_structured = AsyncMock(return_value={
+            "results": [{"index": 0, "title": "Senior Python Developer"}],
+        })
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=0)) as mock_persist:
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        result = await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            llm_provider=mock_llm,
+                            now=NOW,
+                        )
+
+        assert result.new_offers == 0
+        mock_persist.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_empty_verdict_keeps_nothing(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """When the LLM says that none is a company offer, none is persisted."""
+        mock_settings.offer_search_llm_query = False
+        mock_settings.offer_search_llm_classify = True
+        profile = _make_profile(
+            embedding=[0.1] * 768,
+            embedding_model="gemini-embedding-001",
+        )
+        user = _make_user(
+            offer_preferences={
+                "frequency_hours": 24,
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
+            }
+        )
+
+        mock_llm = AsyncMock()
+        mock_llm.generate_structured = AsyncMock(return_value={"results": []})
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=0)) as mock_persist:
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        result = await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            llm_provider=mock_llm,
+                            now=NOW,
+                        )
+
+        assert result.new_offers == 0
+        mock_persist.assert_not_awaited()
+
     @pytest.mark.asyncio
     async def test_all_results_kept_when_llm_fails(
         self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
     ):
-        """When LLM classification fails, all results are kept (fallback)."""
+        """When LLM classification fails, the heuristics attribute the company."""
         mock_settings.offer_search_llm_query = False  # Disable query refinement to isolate classification
         mock_settings.offer_search_llm_classify = True
         profile = _make_profile(
@@ -983,6 +1087,10 @@ class TestResultClassification:
         # All 3 results should be persisted (fallback = keep all)
         assert result.new_offers == 3
         mock_persist.assert_awaited_once()
+
+        # Even without the LLM, every offer ends up attributed to a company.
+        ranked = mock_persist.await_args[0][1]
+        assert {r.company for _score, r in ranked} == {"Acme Corp", "Globex", "Initech"}
 
     @pytest.mark.asyncio
     async def test_classification_skipped_when_setting_false(
@@ -1024,6 +1132,139 @@ class TestResultClassification:
 
         # LLM should NOT be called for classification
         mock_llm.generate_structured.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Tests: the offer must be attributable to a company
+# ---------------------------------------------------------------------------
+
+class TestCompanyAttribution:
+    """The product rule: an offer comes from a COMPANY that publishes jobs.
+
+    These tests cover the heuristics that attribute the company when the LLM
+    is unavailable, and the gate that drops everything that cannot be
+    attributed (people's posts).
+    """
+
+    @pytest.mark.parametrize(
+        "title,expected_company,expected_role",
+        [
+            ("Senior Backend Engineer at Acme Corp", "Acme Corp", "Senior Backend Engineer"),
+            ("Senior Backend Engineer, Acme Corp", "Acme Corp", "Senior Backend Engineer"),
+            ("Acme Corp - Senior Backend Engineer", "Acme Corp", "Senior Backend Engineer"),
+            ("Senior Backend Engineer - Acme Corp", "Acme Corp", "Senior Backend Engineer"),
+            ("Acme Corp | Senior Backend Engineer", "Acme Corp", "Senior Backend Engineer"),
+            ("Acme Corp está contratando un Backend Engineer", "Acme Corp", "Backend Engineer"),
+            ("Acme Corp is hiring a Backend Engineer", "Acme Corp", "Backend Engineer"),
+            ("Desarrollador Backend Senior | Globex", "Globex", "Desarrollador Backend Senior"),
+        ],
+    )
+    def test_company_is_read_from_the_title(self, title, expected_company, expected_role):
+        company, role = _company_and_title_from_title(title)
+        assert company == expected_company
+        assert role == expected_role
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            # A person looking for someone to work for them: not a company.
+            "María González está buscando un desarrollador React",
+            # No company named at all.
+            "Python Developer",
+            # The company is hidden.
+            "Empresa Confidencial - Desarrollador Senior",
+            # A generic label, not a company.
+            "Oferta de empleo: vendedor",
+        ],
+    )
+    def test_title_without_a_company_yields_nothing(self, title):
+        company, _role = _company_and_title_from_title(title)
+        assert company == ""
+
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            ("https://jobs.lever.co/wizeline/xyz-123", "Wizeline"),
+            ("https://jobs.ashbyhq.com/globex/abc-def", "Globex"),
+            ("https://jobs.acme.com/careers/123", "Acme"),
+            # A job portal says nothing about the company.
+            ("https://www.linkedin.com/jobs/view/123456789", ""),
+            ("https://indeed.com/viewjob?jk=abc", ""),
+        ],
+    )
+    def test_company_is_read_from_the_url(self, url, expected):
+        assert _company_from_url(url) == expected
+
+    def test_offers_without_a_company_are_dropped(self):
+        results = [
+            OfferSearchResult(
+                title="Senior Backend Engineer at Acme Corp",
+                url="https://www.linkedin.com/jobs/view/1",
+                snippet="Acme Corp busca backend",
+                published_date=None,
+            ),
+            OfferSearchResult(
+                title="María González busca desarrollador React",
+                url="https://www.linkedin.com/posts/maria-123",
+                snippet="Busco dev para mi equipo",
+                published_date=None,
+            ),
+            OfferSearchResult(
+                title="DevOps Role",
+                url="https://jobs.lever.co/initech/xyz",
+                snippet="Kubernetes y CI/CD",
+                published_date=None,
+            ),
+        ]
+
+        con, sin_empresa = _con_empresa(results)
+
+        assert sin_empresa == 1
+        assert {r.company for r in con} == {"Acme Corp", "Initech"}
+
+    def test_personal_post_is_dropped_even_if_the_title_names_a_company(self):
+        """A LinkedIn post is a person publishing, whatever the title says."""
+        results = [
+            OfferSearchResult(
+                title="Acme Corp busca un Backend Engineer",
+                url="https://www.linkedin.com/posts/carlos-99",
+                snippet="Comparto la vacante de Acme Corp",
+                published_date=None,
+            ),
+        ]
+
+        con, sin_empresa = _con_empresa(results)
+
+        assert con == []
+        assert sin_empresa == 1
+
+    @pytest.mark.asyncio
+    async def test_persist_skips_offers_without_company(self, mock_session_factory):
+        """The database never receives an offer without a company."""
+        rows = [
+            (80, OfferSearchResult(
+                title="Senior Backend Engineer",
+                url="https://jobs.lever.co/acme/1",
+                snippet="Acme Corp",
+                published_date=None,
+                company="Acme Corp",
+            )),
+            (70, OfferSearchResult(
+                title="Oferta sin empresa",
+                url="https://jobs.com/2",
+                snippet="sin empresa",
+                published_date=None,
+            )),
+        ]
+
+        guardadas = await _persist_offers(10, rows, mock_session_factory, "query")
+
+        assert guardadas == 1
+        session = mock_session_factory.return_value
+        session.add.assert_called_once()
+        fila = session.add.call_args[0][0]
+        assert fila.company == "Acme Corp"
+        assert fila.title == "Senior Backend Engineer"
 
 
 # ---------------------------------------------------------------------------
@@ -1440,3 +1681,152 @@ class TestRunMarkersPersist:
             assert stored is not None
             assert stored.offer_preferences["last_offer_email_at"] == now.isoformat()
             assert stored.offer_preferences["email_frequency"] == "daily"
+
+
+# ---------------------------------------------------------------------------
+# Calidad de lo que llega al usuario
+# ---------------------------------------------------------------------------
+
+
+class TestSearchQuality:
+    """Mercado, modalidad y contenido que llegan al clasificador."""
+
+    @staticmethod
+    def _llm(
+        query_en: str = "Python data engineer remote job opening",
+        query_es: str = "vacante analista de datos remoto",
+        results: list[dict[str, Any]] | None = None,
+    ) -> AsyncMock:
+        async def fake_generate_structured(**kwargs: Any) -> dict[str, Any]:
+            if "query_en" in kwargs.get("output_schema", {}):
+                return {"query_en": query_en, "query_es": query_es}
+            return {"results": results or []}
+
+        provider = AsyncMock()
+        provider.generate_structured = AsyncMock(side_effect=fake_generate_structured)
+        return provider
+
+    @staticmethod
+    def _due_user(filters: dict[str, Any] | None = None) -> User:
+        prefs: dict[str, Any] = {
+            "frequency_hours": 24,
+            "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
+        }
+        if filters is not None:
+            prefs["filters"] = filters
+        return _make_user(offer_preferences=prefs)
+
+    @pytest.mark.asyncio
+    async def test_searches_both_markets(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ) -> None:
+        """Una query por mercado (inglés y español): se buscan las dos."""
+        mock_settings.offer_search_llm_query = True
+        mock_settings.offer_search_llm_classify = False
+        profile = _make_profile(skills={"items": ["python", "airflow"]})
+        user = self._due_user()
+        llm = self._llm()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=0)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            llm_provider=llm,
+                            now=NOW,
+                        )
+
+        queries = [c.args[0] for c in mock_search_client.search.call_args_list]
+        assert len(queries) == 2
+        assert queries[0].startswith("Python data engineer")
+        assert queries[1].startswith("vacante analista de datos")
+
+    @pytest.mark.asyncio
+    async def test_remote_only_true_forces_remote(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ) -> None:
+        """remote_only=True: la query LLEVA "remote" aunque el LLM no lo pong."""
+        mock_settings.offer_search_llm_query = True
+        mock_settings.offer_search_llm_classify = False
+        profile = _make_profile(skills={"items": ["python"]})
+        user = self._due_user(filters={"remote_only": True})
+        llm = self._llm(query_en="Python data engineer job opening", query_es="vacante analista de datos")
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=0)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            llm_provider=llm,
+                            now=NOW,
+                        )
+
+        queries = [c.args[0] for c in mock_search_client.search.call_args_list]
+        assert queries
+        for q in queries:
+            assert "remote" in q.lower()
+
+    @pytest.mark.asyncio
+    async def test_classifier_sees_the_page_content(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ) -> None:
+        """El LLM recibe el texto de la pagina, no solo el resumen.
+
+        Con solo el snippet, un post de LinkedIn que copia la descripcion
+        del puesto se confunde con una vacante; la pagina entera lo
+        delata.
+        """
+        mock_settings.offer_search_llm_query = False
+        mock_settings.offer_search_llm_classify = True
+        mock_search_client.search = AsyncMock(
+            return_value=[
+                OfferSearchResult(
+                    title="Data Engineer",
+                    url="https://careers.acme.com/vacancy/data-engineer",
+                    snippet="Do the thing",
+                    published_date=None,
+                    raw_content="Job description. Responsibilities: build ETL. Requirements: 5 years Python.",
+                )
+            ]
+        )
+        profile = _make_profile(skills={"items": ["python"]})
+        user = self._due_user()
+        llm = self._llm(results=[{"index": 0, "company": "Acme Corp", "title": "Data Engineer"}])
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            llm_provider=llm,
+                            now=NOW,
+                        )
+
+        classify_call = llm.generate_structured.await_args_list[-1]
+        prompt = classify_call.kwargs["user_prompt"]
+        assert "Job description" in prompt
+        assert "Responsibilities" in prompt

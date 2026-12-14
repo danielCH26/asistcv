@@ -109,6 +109,7 @@ secrets "environment variables"; they are injected at runtime, not committed):
 | `CLERK_AUTHORIZED_PARTIES` | **Opcional.** Orígenes permitidos en el claim `azp`. Vacío = solo Clerk. |
 | `TAVILY_API_KEY` | Clave de Tavily (`tvly-...`) para la búsqueda de ofertas (#55, "Alertas de ofertas"). **En producción está seteada.** Sin ella el backend responde `503 FEATURE_DISABLED` en `POST /v1/job-offers/search` y el catch-up de arranque no hace nada (log `offer_catchup_skipped reason=no_tavily_api_key`). La cuenta es la de eptus en `app.tavily.com` (registro con Google, plan Researcher: 1.000 créditos/mes). |
 | `OFFER_SEARCH_PROVIDER` | `tavily` (default). Proveedor de la búsqueda de ofertas. |
+| `OFFER_SEARCH_INCLUDE_DOMAINS` | Dominios donde se busca (separados por coma). Por defecto empiezan por los tableros de ofertas de empresas (`boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `apply.workable.com`) y siguen con los portales de empleo. El pipeline solo guarda ofertas que se pueden atribuir a una empresa, así que el orden prioriza a quien publica la vacante. |
 
 > **Cambiar una variable en Render no reinicia el servicio por sí solo.**
 > El proceso ya arrancado conserva el entorno con el que arrancó: hay que
@@ -573,6 +574,12 @@ según su propio `frequency_hours`.
 
 Requiere además `TAVILY_API_KEY` en el servicio: sin ella el endpoint
 responde `503` y no busca nada.
+
+Lo que llega a la tabla `job_offers` son **vacantes publicadas por empresas**:
+el pipeline descarta lo que no puede atribuir a una empresa (posts de
+personas, páginas sin empresa). El log `offer_search_results_without_company`
+cuenta cuántos resultados se quedaron fuera por eso, y `job_offers.company`
+trae el nombre de la empresa que contrata.
 
 
 **Note on the port**: Render auto-detects the port exposed by the Dockerfile
