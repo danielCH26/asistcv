@@ -107,6 +107,14 @@ secrets "environment variables"; they are injected at runtime, not committed):
 | `CLERK_SECRET_KEY` | **Opcional.** Auto-provisionado de usuarios de Clerk. Vacío con el login nativo. |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | **Opcional.** Firma del webhook de Clerk. Vacío con el login nativo. |
 | `CLERK_AUTHORIZED_PARTIES` | **Opcional.** Orígenes permitidos en el claim `azp`. Vacío = solo Clerk. |
+| `TAVILY_API_KEY` | Clave de Tavily (`tvly-...`) para la búsqueda de ofertas (#55, "Alertas de ofertas"). **En producción está seteada.** Sin ella el backend responde `503 FEATURE_DISABLED` en `POST /v1/job-offers/search` y el catch-up de arranque no hace nada (log `offer_catchup_skipped reason=no_tavily_api_key`). La cuenta es la de eptus en `app.tavily.com` (registro con Google, plan Researcher: 1.000 créditos/mes). |
+| `OFFER_SEARCH_PROVIDER` | `tavily` (default). Proveedor de la búsqueda de ofertas. |
+
+> **Cambiar una variable en Render no reinicia el servicio por sí solo.**
+> El proceso ya arrancado conserva el entorno con el que arrancó: hay que
+> redesplegar (Dashboard → *Manual Deploy → Deploy latest commit*) para que la
+> variable nueva llegue al contenedor. Verificado el 2026-12-14: tras guardar
+> `TAVILY_API_KEY` el servicio siguió con el valor viejo hasta el redespliegue.
 
 ### Autenticación passwordless (código de email) — activa
 
