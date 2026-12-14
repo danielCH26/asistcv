@@ -112,6 +112,14 @@ def _make_profile(
         headline="Senior Developer",
     )
     p.skills = skills or {"items": ["python", "fastapi", "postgresql"]}
+    # ``experience`` is a JSONB column: the app stores it as
+    # ``{"items": [...]}``, never as a plain string. The worker must survive
+    # that shape (indexing a dict with a slice raised KeyError in prod).
+    p.experience = {
+        "items": [
+            {"title": "Backend Engineer", "company": "Acme", "years": "4"},
+        ]
+    }
     p.embedding = embedding
     p.embedding_model = embedding_model
     return p
@@ -710,6 +718,54 @@ class TestStructuredLogging:
 # ---------------------------------------------------------------------------
 
 class TestQueryRefinement:
+
+    @pytest.mark.asyncio
+    async def test_refine_survives_json_experience(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """``profile.experience`` is JSONB (a dict): it must not crash the run.
+
+        Regression: the prompt builder sliced ``profile.experience`` as if
+        it were a string; with the real shape (``{"items": [...]}``) that
+        raised ``KeyError: slice(None, 500, None)`` and killed every
+        production run of the pipeline before the search even started.
+        """
+        mock_settings.offer_search_llm_query = True
+        mock_settings.offer_search_llm_classify = False
+        profile = _make_profile(skills={"items": ["python", "fastapi"]})
+        assert isinstance(profile.experience, dict)
+        user = _make_user(
+            offer_preferences={
+                "frequency_hours": 24,
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
+            }
+        )
+
+        mock_llm = AsyncMock()
+        mock_llm.generate_structured = AsyncMock(return_value={"query": "Python FastAPI remote jobs"})
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            llm_provider=mock_llm,
+                            now=NOW,
+                        )
+
+        mock_llm.generate_structured.assert_awaited_once()
+        # The serialised experience reaches the prompt as text.
+        prompt = mock_llm.generate_structured.await_args.kwargs["user_prompt"]
+        assert "Backend Engineer" in prompt
+        assert "Python FastAPI remote jobs" in mock_search_client.search.call_args[0][0]
 
     @pytest.mark.asyncio
     async def test_llm_refines_query_when_enabled(

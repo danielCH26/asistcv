@@ -350,6 +350,25 @@ async def _get_user_and_profile(
         return user, profile
 
 
+def _as_text(value: Any) -> str:
+    """Flatten a JSONB profile field into plain text.
+
+    ``profile.experience`` is a JSONB column: the app stores it as
+    ``{"items": [...]}`` (a dict), not as a string. Indexing a dict with a
+    slice raises ``KeyError`` — which killed every production run of the
+    pipeline at the query-refinement step. Serialising first keeps the
+    prompt readable and the failure impossible.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _apply_filters(query: str, filters: dict[str, Any] | None) -> str:
     """Apply the user's stored offer filters to a search query.
 
@@ -593,7 +612,7 @@ async def _refine_query_with_llm(
         if isinstance(raw_items, list):
             skills_list = [str(s) for s in raw_items if s]
 
-    experience_text = getattr(profile, "experience", "") or ""
+    experience_text = _as_text(getattr(profile, "experience", None))
 
     user_prompt = _QUERY_REFINEMENT_USER_TEMPLATE.format(
         skills=", ".join(skills_list) if skills_list else "No skills listed",
