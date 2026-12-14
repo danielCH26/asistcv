@@ -1360,3 +1360,83 @@ class TestOfferDigest:
         # La corrida de busqueda no se rompe por un correo fallido.
         assert result.new_offers == 1
         mock_mark.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Run/email markers must reach the database
+# ---------------------------------------------------------------------------
+
+
+class TestRunMarkersPersist:
+    """The markers that drive the cadence must actually be written.
+
+    Regression: the loaded JSONB dict was mutated in place and re-assigned.
+    SQLAlchemy compares the new value against the very same (already
+    mutated) reference, so the flush saw "no change" and never emitted the
+    UPDATE: ``last_offer_run_at`` silently vanished, so every sweep
+    re-searched for every user and the per-user frequency was never
+    honoured.
+    """
+
+    @staticmethod
+    async def _create_user(clean_db, email: str, prefs: dict[str, Any]) -> int:
+        async with clean_db.session_factory() as session:
+            user = User(
+                email=email,
+                password_hash="x",
+                role="job_seeker",
+                full_name="Marker Test",
+                offer_preferences=prefs,
+            )
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+            return user.id
+
+    @pytest.mark.asyncio
+    async def test_update_last_run_at_persists(self, clean_db) -> None:
+        from app.services.offer_prefs import get_offer_prefs
+        from app.services.offer_search_worker import _update_last_run_at
+
+        user_id = await self._create_user(
+            clean_db,
+            "last-run@example.com",
+            {"frequency_hours": 24, "top_n": 5, "email_frequency": "daily"},
+        )
+
+        async with clean_db.session_factory() as session:
+            user = await session.get(User, user_id)
+            assert user is not None
+            prefs = get_offer_prefs(user)
+
+        now = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+        await _update_last_run_at(user_id, clean_db.session_factory, prefs, now)
+
+        async with clean_db.session_factory() as session:
+            stored = await session.get(User, user_id)
+            assert stored is not None
+            prefs_stored = stored.offer_preferences
+            assert prefs_stored["last_offer_run_at"] == now.isoformat()
+            # The other preferences survive untouched.
+            assert prefs_stored["frequency_hours"] == 24
+            assert prefs_stored["top_n"] == 5
+            assert prefs_stored["email_frequency"] == "daily"
+
+    @pytest.mark.asyncio
+    async def test_update_last_email_at_persists(self, clean_db) -> None:
+        from app.services.offer_search_worker import _update_last_email_at
+
+        user_id = await self._create_user(
+            clean_db,
+            "last-email@example.com",
+            {"frequency_hours": 24, "top_n": 5, "email_frequency": "daily"},
+        )
+
+        now = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+        await _update_last_email_at(user_id, clean_db.session_factory, now)
+
+        async with clean_db.session_factory() as session:
+            stored = await session.get(User, user_id)
+            assert stored is not None
+            assert stored.offer_preferences["last_offer_email_at"] == now.isoformat()
+            assert stored.offer_preferences["email_frequency"] == "daily"

@@ -580,10 +580,14 @@ async def _update_last_run_at(
         if not isinstance(raw, dict):
             raw = {}
 
-        raw["last_offer_run_at"] = now.isoformat()
-        # Preserve the other preference fields exactly as they were;
-        # re-serialise the whole dict so SQLAlchemy marks it dirty.
-        user.offer_preferences = dict(raw)
+        # Copy before mutating. Mutating the loaded dict in place keeps the
+        # very same reference SQLAlchemy compares against, so the flush
+        # sees "no change" and never emits the UPDATE: the run marker
+        # silently vanished and every sweep re-searched for every user.
+        updated = dict(raw)
+        updated["last_offer_run_at"] = now.isoformat()
+        # Preserve the other preference fields exactly as they were.
+        user.offer_preferences = updated
         await session.commit()
 
 
@@ -778,8 +782,12 @@ async def _update_last_email_at(
         raw = user.offer_preferences
         if not isinstance(raw, dict):
             raw = {}
-        raw["last_offer_email_at"] = now.isoformat()
-        user.offer_preferences = dict(raw)
+
+        # Copy before mutating: mutating the loaded dict in place makes the
+        # flush see "no change" and the marker is never written.
+        updated = dict(raw)
+        updated["last_offer_email_at"] = now.isoformat()
+        user.offer_preferences = updated
         await session.commit()
 
 
