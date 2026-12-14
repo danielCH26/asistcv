@@ -1,0 +1,46 @@
+{
+    "requests":  [
+                     {
+                         "output_file":  "voz-1",
+                         "voice_id":  "Spanish_SereneWoman",
+                         "speed":  0.96,
+                         "text":  "Cuarenta postulaciones y ninguna respuesta.",
+                         "emotion":  "neutral"
+                     },
+                     {
+                         "output_file":  "voz-2",
+                         "voice_id":  "Spanish_SereneWoman",
+                         "speed":  0.98,
+                         "text":  "Detras hay un filtro automatico que revisa tu CV en segundos.",
+                         "emotion":  "neutral"
+                     },
+                     {
+                         "output_file":  "voz-3",
+                         "voice_id":  "Spanish_SereneWoman",
+                         "speed":  0.95,
+                         "text":  "Tu nunca viste los requisitos que reviso.",
+                         "emotion":  "neutral"
+                     },
+                     {
+                         "output_file":  "voz-4",
+                         "voice_id":  "Spanish_SereneWoman",
+                         "speed":  0.98,
+                         "text":  "eptus compara tu CV con la vacante: que encaja y que te falta.",
+                         "emotion":  "neutral"
+                     },
+                     {
+                         "output_file":  "voz-5",
+                         "voice_id":  "Spanish_SereneWoman",
+                         "speed":  0.95,
+                         "text":  "Antes de postular, no despues.",
+                         "emotion":  "neutral"
+                     },
+                     {
+                         "output_file":  "voz-6",
+                         "voice_id":  "Spanish_SereneWoman",
+                         "speed":  0.97,
+                         "text":  "Prueba eptus: tres analisis gratis, sin tarjeta.",
+                         "emotion":  "neutral"
+                     }
+                 ]
+}

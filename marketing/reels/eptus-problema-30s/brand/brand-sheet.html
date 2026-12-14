@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>eptus — hoja de marca</title>
+<style>
+  :root{
+    --canvas:#f8f8fc; --surface:#ffffff; --surface-alt:#f1f1f9;
+    --line:#e3e4ef; --ink:#1c1c2b; --ink-strong:#111120; --ink-muted:#4c4c63;
+    --action:#4f46e5; --action-hover:#4338ca; --action-muted:#e0e7ff;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; width:1200px; height:1200px; background:var(--canvas);
+    font-family:"Segoe UI","Segoe UI Bold",system-ui,sans-serif; color:var(--ink);
+    padding:56px 64px;
+  }
+  h1{font-size:30px; letter-spacing:-.02em; margin:0 0 4px; font-weight:700}
+  h2{font-size:15px; text-transform:uppercase; letter-spacing:.14em; color:var(--ink-muted);
+     margin:0 0 18px; font-weight:700}
+  .sub{font-size:16px; color:var(--ink-muted); margin:0 0 34px}
+  .row{display:flex; gap:44px; align-items:flex-start}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:34px 38px}
+  .mark{width:260px; height:260px}
+  .word{font-size:64px; font-weight:700; letter-spacing:-.03em; margin-top:14px}
+  .swatches{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:8px}
+  .sw{background:var(--surface); border:1px solid var(--line); border-radius:14px; overflow:hidden}
+  .sw .chip{height:76px}
+  .sw .lbl{padding:9px 12px; font-size:13px; color:var(--ink-muted); font-family:Consolas,monospace}
+  .rules{margin-top:30px; background:var(--surface); border:1px solid var(--line);
+         border-radius:20px; padding:30px 38px}
+  .rules li{font-size:17px; line-height:1.55; margin:0 0 11px; color:var(--ink)}
+  .rules ul{margin:0; padding-left:22px}
+  .accent{color:var(--action); font-weight:700}
+  .note{margin-top:26px; font-size:15px; color:var(--ink-muted); line-height:1.5}
+</style>
+</head>
+<body>
+  <h1>eptus — hoja de marca para video</h1>
+  <p class="sub">Marca: “la pieza que encaja”. Estilo: dibujo de línea, un solo trazo, remates redondeados.</p>
+
+  <div class="row">
+    <div class="card">
+      <svg class="mark" viewBox="0 0 32 32" fill="none" stroke-width="3.6">
+        <path d="M21.5 3.5 H3.5 V28.5 H28.5 V10.5 A7 7 0 0 0 21.5 3.5 Z" stroke="#1c1c2b"/>
+        <circle cx="21.5" cy="10.5" r="5.2" fill="#4f46e5" stroke="none"/>
+      </svg>
+      <div class="word">eptus</div>
+    </div>
+
+    <div style="flex:1">
+      <h2>Paleta</h2>
+      <div class="swatches">
+        <div class="sw"><div class="chip" style="background:#1c1c2b"></div><div class="lbl">ink #1c1c2b</div></div>
+        <div class="sw"><div class="chip" style="background:#4f46e5"></div><div class="lbl">action #4f46e5</div></div>
+        <div class="sw"><div class="chip" style="background:#4338ca"></div><div class="lbl">hover #4338ca</div></div>
+        <div class="sw"><div class="chip" style="background:#4c4c63"></div><div class="lbl">muted #4c4c63</div></div>
+        <div class="sw"><div class="chip" style="background:#e0e7ff"></div><div class="lbl">muted-pálido #e0e7ff</div></div>
+        <div class="sw"><div class="chip" style="background:#f8f8fc"></div><div class="lbl">canvas #f8f8fc</div></div>
+      </div>
+
+      <div class="rules">
+        <h2>Reglas</h2>
+        <ul>
+          <li>El marco va en <b>tinta</b> (#1c1c2b); el <b>índigo</b> (#4f46e5) es <span class="accent">solo el detalle</span>: la pieza, un botón, un acento. Nunca el contorno.</li>
+          <li>Dibujo de línea, <b>no fotografía</b>. Un solo trazo, remates y esquinas redondeados.</li>
+          <li>La pieza es un círculo <b>más chico</b> que el hueco: todavía por encajar.</li>
+          <li>Fondo editorial claro (#f8f8fc) o la tarjeta oscura (#1c1c2b). Nunca saturado.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">Personaje: un bot de eptus. Su cuerpo es el marco de la marca; su núcleo es la pieza índigo que flota junto al hueco, todavía por encajar. Expresivo, amable, limpio, sin textura de plástico ni shiny.</p>
+</body>
+</html>

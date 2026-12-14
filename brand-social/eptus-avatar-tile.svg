@@ -1,0 +1,15 @@
+<!--
+  eptus — avatar para redes (Meta, Instagram, LinkedIn).
+
+  Misma geometria que frontend/static/favicon.svg: el tile indigo hace de marco
+  y la pieza es el circulo blanco en la esquina. Es la version simplificada
+  que la marca ya reserva para los tamanos chicos, porque ahi el marco y la
+  pieza se embarrian. La pieza queda dentro del circulo inscrito, asi que el
+  recorte circular de las redes no la recorta.
+
+  Trazar el SVG a 1024 px: ver brand-social/README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+	<rect width="32" height="32" rx="7" fill="#4f46e5" />
+	<circle cx="21.5" cy="10.5" r="5.6" fill="#ffffff" />
+</svg>

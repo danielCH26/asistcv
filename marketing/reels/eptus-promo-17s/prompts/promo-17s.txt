@@ -1,0 +1,45 @@
+subject_definitions:
+<Subject 1> is the eptus robot from <Picture 1>: a friendly robot whose head is the eptus mark, a rounded square frame drawn in one continuous dark-ink line (#1c1c2b) with a concave quarter-circle notch opening at its top-right corner, two small dot eyes and a small curved smile inside the frame, and two thin ink-line arms ending in simple rounded hands. Its core is the solid indigo circle (#4f46e5) from <Picture 2>, smaller than the notch, floating just outside it. Flat vector line art, one uniform stroke weight, rounded line caps and corners, flat solid fills, clean empty ground. Its gestures are gentle and protective: it cradles sheets, guides pills with an open hand and never points or pushes.
+<Subject 2> is a job application sheet: a flat white rectangle with softly rounded corners carrying short gray dash lines across it, the paper the robot holds.
+<Subject 3> is the screening funnel: a large ink-outlined funnel drawn in the same single-line style, standing upright, its wide mouth crossed by a thin grid of ink lines, narrowing to a short spout below. Rejected sheets bounce off its grid and tumble away.
+<Subject 4> is a column of requirement pills: small rounded pills filled pale indigo (#e0e7ff), each holding short ink dash marks, stacked in a neat vertical line.
+<Subject 5> is a matched pair: the robot's application sheet flat on the left and the clear column of requirement pills on the right, with one pill crossing the gap between them.
+
+summary:
+[reference generation] A vertical social-media promo in flat line art, twenty-one seconds long, in three beats, with a warm caregiver tone: the robot protects, accompanies and offers a hand, never accuses or pressures. Hook (00:00-00:05): sheets are rejected by a screening funnel and the eptus robot from <Picture 1> shields its own sheet and asks the camera whether applications get turned down in minutes or never answered. What it solves (00:05-00:16.5): the closed filter grid is shown to be the culprit, explained as the ATS, a software that discards CVs before a person ever sees them, and then the robot gently guides requirement pills across to match its CV sheet, presenting itself as the agent that adapts the CV to each opening. Call to action (00:16.5-00:21.5): the indigo core circle seats into the notch of the robot's head, the robot invites the viewer warmly and offers its open hand. The robot's identity, proportions, line weight and palette stay identical in every shot, and the indigo core circle is the recurring motif that travels through the sequence. The reel is drawn only in the brand's dark ink (#1c1c2b) and indigo (#4f46e5) on a flat pale lavender-white ground (#f8f8fc).
+
+retention_analysis:
+<Picture 1> fully_preserved: the robot's head geometry, face, limb proportions, ink stroke weight and flat two-color palette are reproduced exactly and stay identical in every shot.
+<Picture 2> fully_preserved: the mark geometry and the exact indigo of the core circle are reproduced exactly, and the core circle always stays smaller than the head's notch.
+<Subject 1> fully_preserved: the robot keeps the same proportions, line weight and calm expression across shots, with gentle protective gestures only.
+<Subject 2> fully_preserved: the application sheet keeps the same rounded rectangle shape and gray dash lines.
+<Subject 3> fully_preserved: the funnel keeps the same single-line outline, ink grid and spout in every shot it appears in, and rejected sheets bounce off its grid the same way each time.
+<Subject 4> fully_preserved: the requirement pills keep the same pale indigo fill, rounded shape and dash marks.
+<Subject 5> fully_preserved: the matched pair keeps the same sheet-and-column layout and the same crossing-pill motion with its indigo tick mark.
+
+detailed_description:
+Flat vector line art, one uniform ink stroke weight, rounded line caps and corners, flat solid color fills with no shading, no photographic texture, and every surface carrying only short dash marks instead of lettering, drawn only in dark ink (#1c1c2b) and indigo (#4f46e5) on a flat pale lavender-white ground (#f8f8fc). The camera frames a vertical image throughout, and the indigo core circle is the one recurring element that moves from shot to shot.
+
+-- HOOK, 00:00-00:05 --
+
+[Shot 1] At 00:00.000, an instant cold open on the wide mouth of <Subject 3>: a fast stream of white sheets pours down into it, already mid-fall, and the closed ink grid bounces them off, tumbling away at the edges of the frame. The camera pushes in slightly. <Subject 1> (S1) says from 00:00.400: <d>[Spanish] ¿Has enviado 5 CV...?</d>
+
+[Shot 2] At 00:01.800, the camera cuts to a medium shot of <Subject 1> centered, cradling <Subject 2> against its chest with one arm while rejected sheets tumble past behind it. The indigo core circle hovers just outside the notch at the top-right of its head. The robot lifts its head and turns to face the camera directly, worried but calm. <Subject 1> (S1) says: <d>[Spanish] y en minutos te dicen que no... o peor, nunca contestan?</d>
+
+-- WHAT IT SOLVES, 00:05-00:16.5 --
+
+[Shot 3] At 00:05.000, the camera cuts to a close-up of the funnel grid as it slides shut over a blocked sheet, and one pale-indigo requirement pill glows behind the grid, blurred and unreadable. At the left edge, <Subject 1> reaches in gently with one open hand toward the sheet but stops short of the grid, unable to get through, and lowers its hand with a small, patient shake of its head. The core circle hovers near its shoulder. <Subject 1> (S1) says from 00:05.200: <d>[Spanish] La culpa no es tuya: el ATS es un software que descarta tu CV antes de que lo vea una persona.</d>
+
+[Shot 4] At 00:12.000, the camera cuts to <Subject 5>: the robot at the left holding its sheet up flat, and on the right the crisp column of pale-indigo pills, fully legible as shapes. The robot guides one pill across the gap with an open palm, it settles onto the sheet and a small indigo tick mark lights up, then a second pill crosses and a second tick lights. The core circle drifts in from the right edge toward the robot's head. <Subject 1> (S1) says from 00:12.200: <d>[Spanish] eptus, tu agente: adapta tu CV a cada vacante y pasa el ATS.</d>
+
+-- CALL TO ACTION, 00:16.5-00:21.5 --
+
+[Shot 5] At 00:16.500, the camera cuts to a close-up of the robot's head and pushes in gently. The indigo core circle drops into the concave notch and seats there with a soft click, and a single thin indigo pulse ring spreads out once and fades. The robot's dot eyes soften into a small warm smile, and it looks straight into the camera, an invitation rather than a command. <Subject 1> (S1) says from 00:16.600: <d>[Spanish] Prueba eptus gratis, sin tarjeta, y mejora tu búsqueda de empleo.</d>
+
+[Shot 6] At 00:20.400, the camera cuts to a wide vertical view. The robot extends one open hand toward the camera with a slight tilt of its head and holds the calm invitation, palm up, to the end of the frame. At 00:20.800, <Subject 1> (S1) says: <d>[Spanish] eptus.</d> The frame holds still and warm to the end.
+
+overall_soundscape:
+Soft dull paper thuds as rejected sheets bounce off the grid, a low rush of paper in the stream, a dry clac as the grid slides shut, two small ticks as the tick marks light up, a soft warm click as the core seats into the notch, and one sustained gentle note under the brand tag. Otherwise quiet.
+
+non_diegetic_music:
+A sparse warm synth pulse, slightly concerned and low at the hook, quickening through the ATS reveal, brightening and resolving warmly as the core seats into the notch, then reducing to one sustained warm note under the brand tag as the frame holds. It is audience-only and carries no melody.

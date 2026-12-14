@@ -90,3 +90,12 @@ local-storage/
 
 # CodeGraph local index (tooling, not project)
 .codegraph/
+
+# Marketing: artefactos de render regenerables con `python build.py`
+# (frames sueltos, clips por plano, audio de trabajo, lista de concat).
+marketing/reels/*/.build/
+
+# Marketing: requests al generador de imagen. Traen URLs firmadas de OSS ya
+# expiradas con el access key id del proveedor; el resultado final (los .jpg)
+# sí se versiona, estas entradas no.
+marketing/reels/*/brand/char-request*.json

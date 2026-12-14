@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>eptus — cierre</title>
+<style>
+  :root{
+    --canvas:#f8f8fc; --ink:#1c1c2b; --ink-strong:#111120; --ink-muted:#4c4c63;
+    --action:#4f46e5; --action-muted:#e0e7ff;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  body{
+    width:1080px; height:1920px; background:var(--canvas); overflow:hidden;
+    font-family:"Segoe UI","Segoe UI Bold",system-ui,sans-serif; color:var(--ink);
+    display:flex; flex-direction:column; align-items:center;
+    padding:356px 70px 0;
+  }
+  .handle{
+    font-size:46px; font-weight:700; letter-spacing:.06em; color:var(--ink-muted);
+    margin-bottom:64px;
+  }
+  .mark{width:172px; height:172px}
+  .word{font-size:132px; font-weight:700; letter-spacing:-.04em; margin-top:34px; line-height:1}
+  .rule{width:96px; height:10px; background:var(--action); border-radius:99px; margin:64px 0 58px}
+  .tagline{
+    font-size:76px; font-weight:700; line-height:1.16; letter-spacing:-.025em;
+    text-align:center; max-width:900px; color:var(--ink-strong);
+  }
+  .cta{
+    margin-top:86px; background:var(--action); color:#ffffff; font-size:60px; font-weight:700;
+    letter-spacing:-.015em; padding:40px 86px; border-radius:999px;
+  }
+  .trust{
+    margin-top:44px; font-size:40px; color:var(--ink-muted); text-align:center; line-height:1.4;
+  }
+</style>
+</head>
+<body>
+  <div class="handle">@eptus</div>
+
+  <!-- La marca suelta: marco en tinta, pieza en el color de accion.
+       Misma geometria que frontend/static/logo-mark.svg. -->
+  <svg class="mark" viewBox="0 0 32 32" fill="none" stroke-width="3.6">
+    <path d="M21.5 3.5 H3.5 V28.5 H28.5 V10.5 A7 7 0 0 0 21.5 3.5 Z" stroke="#1c1c2b"/>
+    <circle cx="21.5" cy="10.5" r="5.2" fill="#4f46e5" stroke="none"/>
+  </svg>
+
+  <div class="word">eptus</div>
+  <div class="rule"></div>
+
+  <div class="tagline">Sabes si encajas<br>antes de postular.</div>
+
+  <div class="cta">Analizar una vacante</div>
+  <div class="trust">3 análisis gratis al mes &nbsp;·&nbsp; Sin tarjeta de crédito</div>
+</body>
+</html>

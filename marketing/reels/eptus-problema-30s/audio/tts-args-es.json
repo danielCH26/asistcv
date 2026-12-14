@@ -1,0 +1,46 @@
+{
+  "requests": [
+    {
+      "text": "Cuarenta postulaciones y ninguna respuesta.",
+      "voice_id": "Spanish_SereneWoman",
+      "emotion": "neutral",
+      "speed": 0.96,
+      "output_file": "voz-1"
+    },
+    {
+      "text": "Detrás hay un filtro automático que revisa tu CV en segundos.",
+      "voice_id": "Spanish_SereneWoman",
+      "emotion": "neutral",
+      "speed": 0.98,
+      "output_file": "voz-2"
+    },
+    {
+      "text": "Tú nunca viste los requisitos que revisó.",
+      "voice_id": "Spanish_SereneWoman",
+      "emotion": "neutral",
+      "speed": 0.95,
+      "output_file": "voz-3"
+    },
+    {
+      "text": "eptus compara tu CV con la vacante: qué encaja y qué te falta.",
+      "voice_id": "Spanish_SereneWoman",
+      "emotion": "neutral",
+      "speed": 0.98,
+      "output_file": "voz-4"
+    },
+    {
+      "text": "Antes de postular, no después.",
+      "voice_id": "Spanish_SereneWoman",
+      "emotion": "neutral",
+      "speed": 0.95,
+      "output_file": "voz-5"
+    },
+    {
+      "text": "Prueba eptus: tres análisis gratis, sin tarjeta.",
+      "voice_id": "Spanish_SereneWoman",
+      "emotion": "neutral",
+      "speed": 0.97,
+      "output_file": "voz-6"
+    }
+  ]
+}

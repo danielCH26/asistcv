@@ -1,0 +1,37 @@
+subject_definitions:
+<Subject 1> is the eptus robot from <Picture 1>: a friendly robot whose head is the eptus mark, a rounded square frame drawn in one continuous dark-ink line (#1c1c2b) with a concave quarter-circle notch opening at its top-right corner, two small dot eyes and a small curved smile inside the frame, and two thin ink-line arms ending in simple rounded hands. Its core is the solid indigo circle (#4f46e5) from <Picture 2>, smaller than the notch, floating just outside it. Flat vector line art, one uniform stroke weight, rounded line caps and corners, flat solid fills, clean empty ground.
+<Subject 2> is a job application sheet: a flat white rectangle with softly rounded corners carrying short gray dash lines across it, the paper the robot holds.
+<Subject 3> is the screening funnel: a large ink-outlined funnel drawn in the same single-line style, standing upright, its wide mouth crossed by a thin grid of ink lines, narrowing to a short spout below.
+<Subject 4> is a column of requirement pills: small rounded pills filled pale indigo (#e0e7ff), each holding short ink dash marks, stacked in a neat vertical line.
+<Subject 5> is the filter grid in close-up: the wide ink-lined mouth of the funnel filling the frame, crossed by a thin grid of ink lines, with the robot's indigo core circle pressed against the outside of the grid at the upper right, small and still.
+
+summary:
+[reference generation] A vertical social-media reel in flat line art. It picks up from the closed filter grid and swings it open, then the eptus robot from <Picture 1> holds its application sheet up beside a clear column of requirement pills, watches one pill cross over and match, and drops its indigo core into the notch of its own head where it clicks into place. The robot's identity, proportions, line weight and palette stay identical in every shot, and the indigo core circle is the recurring motif that travels through the sequence. The reel is drawn only in the brand's dark ink (#1c1c2b) and indigo (#4f46e5) on a flat pale lavender-white ground (#f8f8fc).
+
+retention_analysis:
+<Picture 1> fully_preserved: the robot's head geometry, face, limb proportions, ink stroke weight and flat two-color palette are reproduced exactly and stay identical in every shot.
+<Picture 2> fully_preserved: the mark geometry and the exact indigo of the core circle are reproduced exactly, and the core circle always stays smaller than the head's notch.
+<Subject 1> fully_preserved: the robot keeps the same proportions, line weight and calm expression across shots.
+<Subject 2> fully_preserved: the application sheet keeps the same rounded rectangle shape and gray dash lines.
+<Subject 3> fully_preserved: the funnel keeps the same single-line outline, ink grid and spout in every shot it appears in.
+<Subject 4> fully_preserved: the requirement pills keep the same pale indigo fill, rounded shape and dash marks.
+<Subject 5> fully_preserved: the grid close-up keeps the same framing, grid spacing and the core circle at the upper right.
+
+detailed_description:
+Flat vector line art, one uniform ink stroke weight, rounded line caps and corners, flat solid color fills with no shading, no photographic texture, and every surface carrying only short dash marks instead of lettering, drawn only in dark ink (#1c1c2b) and indigo (#4f46e5) on a flat pale lavender-white ground (#f8f8fc). The camera frames a vertical image throughout, and the indigo core circle is the one recurring element that moves from shot to shot.
+
+[Shot 1] <Subject 5> fills the frame, the same close-up as the last moment of the reel's first movement: the closed grid across the funnel mouth, the core circle pressed against the outside of it at the upper right. The grid swings open, the pale-indigo glow returns behind it, and the core circle lifts away from the grid and drifts left. No speech.
+
+[Shot 2] At 00:00.800, the camera cuts to a medium shot and tracks left, revealing <Subject 1> on the left holding <Subject 2> up in one hand, and on the right <Subject 4> standing in clear view, a crisp column of pale-indigo pills with short dash marks, fully legible as shapes. The robot's head turns toward the column. <Subject 1> (S1) says: <d>[Spanish] eptus compara tu CV con la vacante: qué encaja y qué te falta.</d>
+
+[Shot 3] At 00:05.400, the camera cuts to a two-up composition: on the left the robot's sheet, flat with its gray dash lines, on the right the clear column of <Subject 4>. One pill slides across the gap from the column to the sheet and settles, and a small indigo tick mark lights on the sheet at the same height. The core circle drifts from the grid side toward the robot's head. <Subject 1> (S1) says: <d>[Spanish] Antes de postular, no después.</d>
+
+[Shot 4] At 00:08.600, the camera cuts to a close-up of the robot's head and pushes in. The indigo core circle drops into the concave notch of the frame and seats there, and a single thin indigo pulse ring spreads out once and fades. The robot's dot eyes soften into a small smile. <Subject 1> (S1) says: <d>[Spanish] Prueba eptus: tres análisis gratis, sin tarjeta.</d>
+
+[Shot 5] At 00:11.600, the camera cuts to a wide vertical view of the empty pale ground and tilts up. The robot rises straight up and out of the top of the frame, leaving a single indigo pulse ring fading in the centre, which then disappears. The frame stays empty and still.
+
+overall_soundscape:
+A soft metallic swing as the grid opens, a light paper rustle as the sheet lifts, a small tick as the pill lands on the sheet, a soft click as the core seats into the notch, and a gentle upward whoosh as the robot leaves the frame. Otherwise quiet.
+
+non_diegetic_music:
+A sparse warm synth pulse at a calm tempo that brightens slightly as the core seats into the notch, then reduces to one sustained note as the frame empties. It is audience-only and carries no melody.

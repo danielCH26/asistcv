@@ -1,0 +1,37 @@
+subject_definitions:
+<Subject 1> is the eptus robot from <Picture 1>: a friendly robot whose head is the eptus mark, a rounded square frame drawn in one continuous dark-ink line (#1c1c2b) with a concave quarter-circle notch opening at its top-right corner, two small dot eyes and a small curved smile inside the frame, and two thin ink-line arms ending in simple rounded hands. Its core is the solid indigo circle (#4f46e5) from <Picture 2>, smaller than the notch, floating just outside it. Flat vector line art, one uniform stroke weight, rounded line caps and corners, flat solid fills, clean empty ground.
+<Subject 2> is a job application sheet: a flat white rectangle with softly rounded corners carrying short gray dash lines across it, the paper the robot holds.
+<Subject 3> is the screening funnel: a large ink-outlined funnel drawn in the same single-line style, standing upright, its wide mouth crossed by a thin grid of ink lines, narrowing to a short spout below.
+<Subject 4> is a column of requirement pills: small rounded pills filled pale indigo (#e0e7ff), each holding short ink dash marks, stacked in a neat vertical line behind the funnel grid.
+<Subject 5> is the filter grid in close-up: the wide ink-lined mouth of the funnel filling the frame, crossed by a thin grid of ink lines, with the robot's indigo core circle pressed against the outside of the grid at the upper right, small and still.
+
+summary:
+[reference generation] A vertical social-media reel in flat line art. It opens fast on a wall of identical application sheets, then the eptus robot from <Picture 1> appears with one sheet in its hands and watches the sheets stream away into a screening funnel, discovering that requirements are being checked somewhere it cannot see. The robot's identity, proportions, line weight and palette stay identical in every shot, and the indigo core circle is the recurring motif that travels through the sequence. The reel is drawn only in the brand's dark ink (#1c1c2b) and indigo (#4f46e5) on a flat pale lavender-white ground (#f8f8fc).
+
+retention_analysis:
+<Picture 1> fully_preserved: the robot's head geometry, face, limb proportions, ink stroke weight and flat two-color palette are reproduced exactly and stay identical in every shot.
+<Picture 2> fully_preserved: the mark geometry and the exact indigo of the core circle are reproduced exactly, and the core circle always stays smaller than the head's notch.
+<Subject 1> fully_preserved: the robot keeps the same proportions, line weight and calm expression across shots.
+<Subject 2> fully_preserved: the application sheet keeps the same rounded rectangle shape and gray dash lines.
+<Subject 3> fully_preserved: the funnel keeps the same single-line outline, ink grid and spout in every shot it appears in.
+<Subject 4> fully_preserved: the requirement pills keep the same pale indigo fill, rounded shape and dash marks.
+<Subject 5> fully_preserved: the grid close-up keeps the same framing, grid spacing and the core circle at the upper right.
+
+detailed_description:
+Flat vector line art, one uniform ink stroke weight, rounded line caps and corners, flat solid color fills with no shading, no photographic texture, and every surface carrying only short dash marks instead of lettering, drawn only in dark ink (#1c1c2b) and indigo (#4f46e5) on a flat pale lavender-white ground (#f8f8fc). The camera frames a vertical image throughout, and the indigo core circle is the one recurring element that moves from shot to shot.
+
+[Shot 1] A cold open on <Subject 2>: one white sheet drops onto a small stack and settles, the stack tapping as it lands. The camera pulls back and the stack resolves into a tall wall of many identical white sheets filling the frame, each carrying the same gray dash lines. The sheets hold still. No speech.
+
+[Shot 2] At 00:01.400, the camera cuts to a medium shot of <Subject 1> centered, holding <Subject 2> in both hands at chest height and looking down at it, while sheets drift upward past its shoulders and out of frame. The indigo core circle hovers just outside the notch at the top-right of its head. The camera eases in a little. <Subject 1> (S1) says: <d>[Spanish] Cuarenta postulaciones y ninguna respuesta.</d>
+
+[Shot 3] At 00:05.400, the camera cuts to the funnel side of the frame and tracks right along the stream of sheets as it pours down into the wide mouth of <Subject 3>. The robot stands small at the left edge in three-quarter back view, its head turning to follow the flow. <Subject 1> (S1) says: <d>[Spanish] Detrás hay un filtro automático que revisa tu CV en segundos.</d>
+
+[Shot 4] At 00:09.000, the camera cuts to a close-up of the funnel mouth where <Subject 4> glows softly behind the ink grid, blurred and unreadable. The core circle has drifted to the outside of the grid and presses against it, small and still, while the grid begins to slide shut. <Subject 1> (S1) says: <d>[Spanish] Tú nunca viste los requisitos que revisó.</d>
+
+[Shot 5] At 00:12.200, the camera cuts to <Subject 5> filling the frame. The grid closes completely across the mouth, the pale-indigo glow behind it is cut off, and a single thin indigo pulse ring spreads once from the core circle at the upper right and fades. The frame holds on the closed grid.
+
+overall_soundscape:
+Sharp paper taps as the first sheet lands, a soft rush of paper as the sheets stream and pour into the funnel, a low hum while the filter works, and a faint click as the grid shuts. Everything else is quiet.
+
+non_diegetic_music:
+A sparse warm synth pulse at a calm tempo, entering on the cold open and thinning to a single held note as the grid closes. It is audience-only and carries no melody.
