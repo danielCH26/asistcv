@@ -33,7 +33,8 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -169,9 +170,15 @@ async def run_offer_search(
     # Step 2: staleness check (before any I/O). A manual run passes
     # force=True: explicit user intent to search NOW overrides the
     # frequency window — the staleness gate is for the automatic catch-up.
+    #
+    # ``is_stale`` means "a run is DUE" (see offer_prefs.is_stale): it is
+    # True when the last run is absent or older than frequency_hours. The
+    # skip condition is therefore the NEGATION of it. Skipping when it is
+    # stale inverts the cron: it would skip exactly the users who are due
+    # and search the ones whose last run is still fresh.
     prefs = get_offer_prefs(user)
-    if not force and is_stale(user, prefs, now):
-        # Not stale yet — skip the search call and record the decision.
+    if not force and not is_stale(user, prefs, now):
+        # Last run is still inside the frequency window — skip the search.
         logger.info(
             "offer_search_run",
             user_id=user_id,
@@ -182,13 +189,16 @@ async def run_offer_search(
         )
         return OfferRunResult(found=0, new_offers=0, skipped_stale=True)
 
-    # Step 3a: build base query from skills.
-    base_query = _build_query(profile)
+    # Step 3a: build base query from skills + the user's stored filters.
+    base_query = _build_query(profile, prefs.filters)
 
     # Step 3b: optionally refine query with LLM.
     use_llm_query = getattr(settings, "offer_search_llm_query", True)
     if use_llm_query and llm_provider is not None:
         query = await _refine_query_with_llm(llm_provider, profile)
+        # La query refinada no conoce los filtros del usuario: se aplican
+        # aqui para que no se pierdan.
+        query = _apply_filters(query, prefs.filters)
         logger.info(
             "offer_search_query_refined",
             user_id=user_id,
@@ -198,7 +208,11 @@ async def run_offer_search(
     else:
         query = base_query
 
+    # top_n es "maximo de ofertas por corrida": acota tambien la busqueda
+    # (y los creditos de Tavily que se gastan).
     max_results = getattr(settings, "offer_search_max_results", 10)
+    if prefs.top_n > 0:
+        max_results = min(max_results, prefs.top_n)
 
     # Step 4: parse include_domains from settings (comma-separated string → list).
     include_domains: list[str] | None = None
@@ -280,6 +294,24 @@ async def run_offer_search(
         duration_ms=duration_ms,
     )
 
+    # Step 10: digest por email (daily/weekly segun la preferencia del
+    # usuario). Sin ofertas nuevas no hay nada que resumir; el fallo del
+    # correo nunca rompe la corrida.
+    if new_offers > 0:
+        try:
+            await _maybe_send_digest(
+                user=user,
+                prefs=prefs,
+                session_factory=session_factory,
+                now=now,
+            )
+        except Exception as exc:  # noqa: BLE001 — el digest es un extra
+            logger.warning(
+                "offer_digest_failed",
+                user_id=user_id,
+                error=type(exc).__name__,
+            )
+
     return OfferRunResult(found=found, new_offers=new_offers, skipped_stale=False)
 
 
@@ -318,11 +350,34 @@ async def _get_user_and_profile(
         return user, profile
 
 
-def _build_query(profile: Profile) -> str:
-    """Build a Tavily query from the profile's skills.
+def _apply_filters(query: str, filters: dict[str, Any] | None) -> str:
+    """Apply the user's stored offer filters to a search query.
+
+    ``remote_only=False`` drops the "remote" term; ``location`` is appended.
+    Applied to the refined query too — the LLM only sees the profile, so
+    without this the filters would be lost on every production run.
+    """
+    filters = filters or {}
+    remote_only = filters.get("remote_only")
+    location = str(filters.get("location") or "").strip()
+
+    if remote_only is False:
+        query = query.replace(" remote", "", 1).replace("remote ", "", 1)
+    if location and location.lower() not in query.lower():
+        query = f"{query} {location}"
+    return query
+
+
+def _build_query(profile: Profile, filters: dict[str, Any] | None = None) -> str:
+    """Build a Tavily query from the profile's skills and the user's filters.
 
     Extracts ``skills.items`` (list of strings) from the profile JSONB.
     Falls back to an empty list if the field is absent/malformed.
+
+    ``filters`` are the user's stored offer filters (``remote_only`` and
+    ``location``): they were persisted by the preferences endpoint but the
+    query ignored them, so a user asking for on-site roles still got
+    remote-only results.
     """
     skills_list: list[str] = []
     raw_skills = getattr(profile, "skills", None)
@@ -332,10 +387,11 @@ def _build_query(profile: Profile) -> str:
             skills_list = [str(s) for s in raw_items if s]
 
     if skills_list:
-        skills_str = " ".join(skills_list)
-        return _SEARCH_QUERY_TEMPLATE.format(skills=skills_str)
+        base = _SEARCH_QUERY_TEMPLATE.format(skills=" ".join(skills_list))
+    else:
+        base = "remote jobs for developers"
 
-    return "remote jobs for developers"
+    return _apply_filters(base, filters)
 
 
 async def _get_profile_embedding(
@@ -647,3 +703,127 @@ def _null_user(user_id: int) -> User:
         password_hash="",
         offer_preferences=None,
     )
+
+
+# ---------------------------------------------------------------------------
+# Step 10 helpers — digest por email
+# ---------------------------------------------------------------------------
+
+# Cada cuanto puede llegar un digest segun la preferencia del usuario.
+_DIGEST_INTERVAL_H = {"daily": 24, "weekly": 168}
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    """Parse an ISO timestamp stored in JSONB; ``None`` if absent/invalid."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+async def _fetch_offers_created_since(
+    user_id: int,
+    session_factory: async_sessionmaker[AsyncSession],
+    since: datetime,
+) -> list[JobOffer]:
+    """Offers of this user persisted at/after ``since`` (newest first)."""
+    async with session_factory() as session:
+        await set_rls_user(session, user_id, "job_seeker")
+        result = await session.execute(
+            select(JobOffer)
+            .where(JobOffer.owner_user_id == user_id)
+            .where(JobOffer.created_at >= since)
+            .order_by(JobOffer.created_at.desc())
+        )
+        rows = list(result.scalars().all())
+        session.expunge_all()
+        return rows
+
+
+async def _update_last_email_at(
+    user_id: int,
+    session_factory: async_sessionmaker[AsyncSession],
+    now: datetime,
+) -> None:
+    """Record when the last digest was sent (in ``offer_preferences``)."""
+    async with session_factory() as session:
+        await set_rls_user(session, user_id, "job_seeker")
+        user = await session.get(User, user_id)
+        if user is None:
+            return
+        raw = user.offer_preferences
+        if not isinstance(raw, dict):
+            raw = {}
+        raw["last_offer_email_at"] = now.isoformat()
+        user.offer_preferences = dict(raw)
+        await session.commit()
+
+
+async def _maybe_send_digest(
+    *,
+    user: User,
+    prefs: OfferPrefs,
+    session_factory: async_sessionmaker[AsyncSession],
+    now: datetime,
+) -> bool:
+    """Send the offer digest when the user's preference asks for it.
+
+    Honours ``email_frequency`` (``daily`` / ``weekly``; ``none`` disables
+    it) and the ``last_offer_email_at`` marker, so a user gets at most one
+    digest per window. Never raises: a broken mailbox must not break the
+    cron.
+    """
+    frequency = prefs.email_frequency
+    if frequency not in _DIGEST_INTERVAL_H:
+        return False
+
+    raw = user.offer_preferences if isinstance(user.offer_preferences, dict) else {}
+    last_sent = _parse_timestamp(raw.get("last_offer_email_at"))
+    interval = timedelta(hours=_DIGEST_INTERVAL_H[frequency])
+    if last_sent is not None and now - last_sent < interval:
+        logger.info("offer_digest_skipped", user_id=user.id, reason="not_due")
+        return False
+
+    offers = await _fetch_offers_created_since(user.id, session_factory, now)
+    if not offers:
+        return False
+
+    from app.services.offer_email import send_offer_summary
+
+    # top_n llega validado (1..20) por la API; el max(1, ...) protege
+    # contra un 0 escrito a mano en la base de datos.
+    limit = max(1, prefs.top_n)
+    payload = [
+        {
+            "title": o.title or "",
+            "company": o.company or "",
+            "url": o.url,
+            "snippet": o.snippet or "",
+            # La columna guarda el score 0-100; el email lo formatea como
+            # porcentaje, asi que aqui va normalizado 0-1.
+            "score": (o.score or 0) / 100,
+        }
+        for o in offers[:limit]
+    ]
+
+    sent = await send_offer_summary(
+        email_to=user.email,
+        offers=payload,
+        frequency=frequency,
+    )
+    if sent:
+        await _update_last_email_at(user.id, session_factory, now)
+        logger.info(
+            "offer_digest_sent",
+            user_id=user.id,
+            offers=len(payload),
+            frequency=frequency,
+        )
+    else:
+        logger.warning("offer_digest_failed", user_id=user.id, reason="provider")
+    return sent

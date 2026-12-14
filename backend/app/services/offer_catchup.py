@@ -94,6 +94,9 @@ async def run_offer_catchup(
                     settings=settings,
                     search_client=search_client,
                     embedding_provider=embedding_provider,
+                    # Provider compuesto: ademas de los embeddings, refina la
+                    # query y filtra los resultados que no son vacantes.
+                    llm_provider=embedding_provider,
                 ),
                 timeout=_CATCHUP_TIMEOUT_S,
             )

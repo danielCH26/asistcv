@@ -2,13 +2,13 @@
 Tests for offer_search_worker — search → rank → persist pipeline.
 """
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.db.models import Profile, User
+from app.db.models import JobOffer, Profile, User
 from app.llm.schemas import Embedding
 from app.services.offer_search_client import OfferSearchResult
 
@@ -202,45 +202,20 @@ def _with_pipeline_mocks(user: User, profile: Profile | None, **step_mocks):
 # ---------------------------------------------------------------------------
 
 class TestStalenessShortCircuit:
+    """``is_stale`` significa "la corrida TOCA" (la ultima es mas vieja que la
+    ventana). El gate debe SALTAR cuando NO toca y BUSCAR cuando toca: la
+    version anterior hacia exactamente lo contrario y por eso el cron no
+    buscaba para nadie."""
 
     @pytest.mark.asyncio
-    async def test_stale_user_skips_search(
+    async def test_due_user_runs_search(
         self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
     ):
-        """IS stale → skipped_stale=True, search NOT called."""
+        """Vence la ventana (36 h > 24 h) → la busqueda CORRE."""
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
                 "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
-            }
-        )
-        profile = _make_profile()
-
-        async def fake_get(uid, fac):
-            return user, profile
-
-        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
-            result = await run_offer_search(
-                user_id=10,
-                session_factory=mock_session_factory,
-                settings=mock_settings,
-                search_client=mock_search_client,
-                embedding_provider=mock_embedding_provider,
-                now=NOW,
-            )
-
-        assert result.skipped_stale is True
-        mock_search_client.search.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_not_stale_continues_pipeline(
-        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
-    ):
-        """NOT stale → pipeline continues, search IS called."""
-        user = _make_user(
-            offer_preferences={
-                "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
         profile = _make_profile()
@@ -265,6 +240,62 @@ class TestStalenessShortCircuit:
         assert result.skipped_stale is False
 
     @pytest.mark.asyncio
+    async def test_never_run_user_runs_search(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """Sin ``last_offer_run_at`` → nunca ha corrido → la busqueda CORRE."""
+        user = _make_user(offer_preferences={"frequency_hours": 24})
+        profile = _make_profile()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=3)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        result = await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            now=NOW,
+                        )
+
+        mock_search_client.search.assert_called_once()
+        assert result.skipped_stale is False
+
+    @pytest.mark.asyncio
+    async def test_fresh_user_skips_search(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """La ultima corrida sigue dentro de la ventana → se SALTA la busqueda."""
+        user = _make_user(
+            offer_preferences={
+                "frequency_hours": 24,
+                "last_offer_run_at": NOW.isoformat(),
+            }
+        )
+        profile = _make_profile()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            result = await run_offer_search(
+                user_id=10,
+                session_factory=mock_session_factory,
+                settings=mock_settings,
+                search_client=mock_search_client,
+                embedding_provider=mock_embedding_provider,
+                now=NOW,
+            )
+
+        assert result.skipped_stale is True
+        mock_search_client.search.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_force_ignores_freshness(
         self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
     ):
@@ -272,7 +303,7 @@ class TestStalenessShortCircuit:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": NOW.isoformat(),
             }
         )
         profile = _make_profile()
@@ -344,7 +375,7 @@ class TestSearchQueryTemplate:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -388,8 +419,8 @@ class TestRanking:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -436,8 +467,8 @@ class TestRanking:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -482,8 +513,8 @@ class TestDeduplication:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -523,8 +554,8 @@ class TestOnDemandReEmbedding:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -559,8 +590,8 @@ class TestOnDemandReEmbedding:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -601,8 +632,8 @@ class TestLastRunUpdate:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -643,8 +674,8 @@ class TestStructuredLogging:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline continues
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline continues
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -691,7 +722,7 @@ class TestQueryRefinement:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -733,7 +764,7 @@ class TestQueryRefinement:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -775,7 +806,7 @@ class TestQueryRefinement:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -823,7 +854,7 @@ class TestResultClassification:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -868,7 +899,7 @@ class TestResultClassification:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -911,7 +942,7 @@ class TestResultClassification:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -960,7 +991,7 @@ class TestIncludeDomains:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -1007,8 +1038,8 @@ class TestErrorPropagation:
         user = _make_user(
             offer_preferences={
                 "frequency_hours": 24,
-                # 12h ago → NOT stale → pipeline reaches search_client.search
-                "last_offer_run_at": datetime(2025, 1, 10, 0, 0, 0, tzinfo=UTC).isoformat(),
+                # 36h ago → vence la ventana → pipeline reaches search_client.search
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
             }
         )
 
@@ -1042,3 +1073,234 @@ class TestOfferRunResult:
     def test_result_skipped_stale_true(self):
         result = OfferRunResult(found=0, new_offers=0, skipped_stale=True)
         assert result.skipped_stale is True
+
+
+# ---------------------------------------------------------------------------
+# Tests: digest por email ("Alertas de ofertas")
+# ---------------------------------------------------------------------------
+
+def _make_offer(score: int = 80) -> Any:
+    return JobOffer(
+        id=1,
+        owner_user_id=10,
+        title="Python Developer",
+        company="Acme",
+        url="https://jobs.com/1",
+        snippet="FastAPI y PostgreSQL",
+        score=score,
+        status="new",
+    )
+
+
+class TestOfferFilters:
+    """Los filtros que el usuario guarda (remote_only, location) se aplican
+    a la query: antes se persistian pero se ignoraban."""
+
+    def test_location_is_appended(self):
+        from app.services.offer_search_worker import _build_query
+
+        profile = _make_profile(skills={"items": ["python"]})
+        query = _build_query(profile, {"remote_only": True, "location": "Colombia"})
+        assert "python" in query
+        assert "Colombia" in query
+        assert "remote" in query
+
+    def test_remote_only_false_drops_remote(self):
+        from app.services.offer_search_worker import _build_query
+
+        profile = _make_profile(skills={"items": ["python"]})
+        query = _build_query(profile, {"remote_only": False})
+        assert "python" in query
+        assert "remote" not in query
+
+    @pytest.mark.asyncio
+    async def test_top_n_caps_the_search(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """top_n acota cuantos resultados pide la busqueda."""
+        profile = _make_profile()
+        user = _make_user(
+            offer_preferences={
+                "frequency_hours": 24,
+                "top_n": 2,
+                "last_offer_run_at": datetime(2025, 1, 9, 0, 0, 0, tzinfo=UTC).isoformat(),
+            }
+        )
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        await run_offer_search(
+                            user_id=10,
+                            session_factory=mock_session_factory,
+                            settings=mock_settings,
+                            search_client=mock_search_client,
+                            embedding_provider=mock_embedding_provider,
+                            now=NOW,
+                        )
+
+        assert mock_search_client.search.call_args.kwargs["max_results"] == 2
+
+
+class TestOfferDigest:
+    """Sin digest, la preferencia ``email_frequency`` no llega a ningun lado:
+    el modulo existia pero nadie lo llamaba."""
+
+    @pytest.mark.asyncio
+    async def test_digest_sent_when_preference_is_daily(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """email_frequency=daily + ofertas nuevas → se envia el digest."""
+        user = _make_user(
+            offer_preferences={"frequency_hours": 24, "email_frequency": "daily"}
+        )
+        profile = _make_profile()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        send = AsyncMock(return_value=True)
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        with patch(
+                            "app.services.offer_search_worker._fetch_offers_created_since",
+                            AsyncMock(return_value=[_make_offer(80)]),
+                        ):
+                            with patch(
+                                "app.services.offer_search_worker._update_last_email_at",
+                                AsyncMock(),
+                            ) as mock_mark:
+                                with patch(
+                                    "app.services.offer_email.send_offer_summary", send
+                                ):
+                                    await run_offer_search(
+                                        user_id=10,
+                                        session_factory=mock_session_factory,
+                                        settings=mock_settings,
+                                        search_client=mock_search_client,
+                                        embedding_provider=mock_embedding_provider,
+                                        now=NOW,
+                                    )
+
+        send.assert_awaited_once()
+        kwargs = send.await_args.kwargs
+        assert kwargs["email_to"] == "test@example.com"
+        assert kwargs["frequency"] == "daily"
+        # El score se guarda 0-100 en la BD y el email lo formatea como
+        # porcentaje: en el payload va normalizado 0-1.
+        assert kwargs["offers"][0]["score"] == 0.8
+        mock_mark.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_no_digest_when_frequency_is_none(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """email_frequency ausente (default "none") → no se envia nada."""
+        user = _make_user(offer_preferences={"frequency_hours": 24})
+        profile = _make_profile()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        send = AsyncMock(return_value=True)
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        with patch(
+                            "app.services.offer_email.send_offer_summary", send
+                        ):
+                            await run_offer_search(
+                                user_id=10,
+                                session_factory=mock_session_factory,
+                                settings=mock_settings,
+                                search_client=mock_search_client,
+                                embedding_provider=mock_embedding_provider,
+                                now=NOW,
+                            )
+
+        send.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_no_digest_when_window_not_elapsed(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """Ya hubo un digest hoy → no se manda otro hasta que venza la ventana."""
+        user = _make_user(
+            offer_preferences={
+                "frequency_hours": 24,
+                "email_frequency": "daily",
+                "last_offer_email_at": (NOW - timedelta(hours=2)).isoformat(),
+            }
+        )
+        profile = _make_profile()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        send = AsyncMock(return_value=True)
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        with patch(
+                            "app.services.offer_email.send_offer_summary", send
+                        ):
+                            await run_offer_search(
+                                user_id=10,
+                                session_factory=mock_session_factory,
+                                settings=mock_settings,
+                                search_client=mock_search_client,
+                                embedding_provider=mock_embedding_provider,
+                                now=NOW,
+                            )
+
+        send.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_provider_failure_does_not_mark_as_sent(
+        self, mock_settings, mock_search_client, mock_embedding_provider, mock_session_factory
+    ):
+        """Si el proveedor falla, no se marca el digest como enviado."""
+        user = _make_user(
+            offer_preferences={"frequency_hours": 24, "email_frequency": "daily"}
+        )
+        profile = _make_profile()
+
+        async def fake_get(uid, fac):
+            return user, profile
+
+        send = AsyncMock(return_value=False)
+        with patch("app.services.offer_search_worker._get_user_and_profile", fake_get):
+            with patch("app.services.offer_search_worker._get_existing_urls", AsyncMock(return_value=set())):
+                with patch("app.services.offer_search_worker._persist_offers", AsyncMock(return_value=1)):
+                    with patch("app.services.offer_search_worker._update_last_run_at", AsyncMock()):
+                        with patch(
+                            "app.services.offer_search_worker._fetch_offers_created_since",
+                            AsyncMock(return_value=[_make_offer()]),
+                        ):
+                            with patch(
+                                "app.services.offer_search_worker._update_last_email_at",
+                                AsyncMock(),
+                            ) as mock_mark:
+                                with patch(
+                                    "app.services.offer_email.send_offer_summary", send
+                                ):
+                                    result = await run_offer_search(
+                                        user_id=10,
+                                        session_factory=mock_session_factory,
+                                        settings=mock_settings,
+                                        search_client=mock_search_client,
+                                        embedding_provider=mock_embedding_provider,
+                                        now=NOW,
+                                    )
+
+        # La corrida de busqueda no se rompe por un correo fallido.
+        assert result.new_offers == 1
+        mock_mark.assert_not_awaited()
