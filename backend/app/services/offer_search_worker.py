@@ -771,6 +771,26 @@ async def run_offer_search(
 # ---------------------------------------------------------------------------
 
 
+def _clean_snippet(text: str | None) -> str:
+    """Quita el encabezado que Tavily antepone al resumen.
+
+    Tavily devuelve "Title: <titulo> | <portal>" y despues el texto de la
+    pagina. En la tarjeta y en el correo ese encabezado solo confunde: la
+    vacante ya tiene su titulo limpio y su empresa, y "<portal>" no es
+    informacion de la oferta.
+    """
+    if not text:
+        return ""
+    lines = text.strip().split("\n", 1)
+    head = lines[0].strip()
+    rest = lines[1].strip() if len(lines) > 1 else ""
+    if head.lower().startswith("title:"):
+        head = head[len("Title:") :].strip()
+        if "|" in head:
+            head = head.rsplit("|", 1)[0].strip()
+    return " ".join(part for part in (head, rest) if part).strip()[:400]
+
+
 async def _get_user_and_profile(
     user_id: int, session_factory: async_sessionmaker[AsyncSession]
 ) -> tuple[User, Profile | None]:
@@ -1019,7 +1039,7 @@ async def _persist_offers(
                 title=r.title or "",
                 company=r.company,
                 url=r.url,
-                snippet=r.snippet or None,
+                snippet=_clean_snippet(r.snippet) or None,
                 published_date=r.published_date or None,
                 score=score,
                 status="new",

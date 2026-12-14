@@ -1877,3 +1877,17 @@ class TestSearchQuality:
 
         assert sin_empresa == 1
         assert con == []
+
+    def test_snippet_loses_the_tavily_header(self) -> None:
+        """El resumen no arrastra 'Title: ... | Portal': solo la informacion."""
+        from app.services.offer_search_worker import _clean_snippet
+
+        texto = (
+            "Title: Senior Data Engineer - Remote - Latin America en FullStack | "
+            "Empleos de LinkedIn\nETL con Python y Airflow."
+        )
+        limpio = _clean_snippet(texto)
+
+        assert limpio.startswith("Senior Data Engineer")
+        assert "Empleos de LinkedIn" not in limpio
+        assert "ETL con Python y Airflow." in limpio
