@@ -601,6 +601,7 @@ class TestRunOfferSearch:
                     "has_settings": settings is not None,
                     "has_search_client": search_client is not None,
                     "has_embedding_provider": embedding_provider is not None,
+                    "embedding_provider": embedding_provider,
                     "llm_provider": llm_provider,
                 }
             )
@@ -631,7 +632,10 @@ class TestRunOfferSearch:
         assert call["has_settings"] is True
         assert call["has_search_client"] is True
         assert call["has_embedding_provider"] is True
-        assert call["llm_provider"] is None
+        # El provider LLM tiene que llegar al worker: sin el no hay refinado
+        # de query ni clasificacion de resultados (issue #55).
+        assert call["llm_provider"] is not None
+        assert call["llm_provider"] is call["embedding_provider"]
 
     @pytest.mark.asyncio
     async def test_run_200_skipped_stale(
