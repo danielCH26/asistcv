@@ -551,6 +551,29 @@ thresholds), so replaying the call is safe. Any other non-2xx status is
 reported immediately, with the response body, as an Actions error
 annotation.
 
+### Offer sweeper (alertas de ofertas)
+
+`offer-sweeper.yml` es el único disparador **periódico** del pipeline de
+ofertas. Corre cada hora (minuto 13) y llama a
+`POST /internal/offers/run` con la misma cabecera `X-Backend-API-Key` y el
+mismo secreto `BACKEND_API_KEY` de los otros sweepers.
+
+El endpoint hace un escaneo de solo lectura de los usuarios cuya búsqueda
+**toca** (última corrida ausente o más vieja que su `frequency_hours`) y
+despacha las búsquedas en segundo plano: la respuesta es un recibo
+(`{"status": "dispatched", "users_due": N}`), no el resultado. El resultado
+está en los logs del servicio (`offer_sweep_*`, `offer_search_run`) y en la
+tabla `job_offers`.
+
+Sin este cron el pipeline solo corría cuando alguien abría la app (el
+catch-up del arranque) o cuando el usuario pedía la búsqueda a mano
+(`POST /v1/job-offers/run`): "alertas cada N horas" no era una promesa real.
+La cadencia del workflow es el techo, no la promesa — cada usuario corre
+según su propio `frequency_hours`.
+
+Requiere además `TAVILY_API_KEY` en el servicio: sin ella el endpoint
+responde `503` y no busca nada.
+
 
 **Note on the port**: Render auto-detects the port exposed by the Dockerfile
 (EXPOSE 7860) via its `PORT` mechanism. If the service doesn't bind, set

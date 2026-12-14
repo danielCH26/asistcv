@@ -342,6 +342,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefix="/internal",
     )
 
+    # Internal endpoint that dispatches the offer-search pipeline (issue
+    # #55). Same shape as the other sweepers: per-endpoint BACKEND_API_KEY
+    # check inside the handler, mounted at /internal so the cron keeps
+    # calling POST /internal/offers/run.
+    from app.api.v1.internal import offers as internal_offers
+
+    app.include_router(
+        internal_offers.router,
+        prefix="/internal",
+    )
+
     return app
 
 
