@@ -110,6 +110,7 @@ secrets "environment variables"; they are injected at runtime, not committed):
 | `TAVILY_API_KEY` | Clave de Tavily (`tvly-...`) para la búsqueda de ofertas (#55, "Alertas de ofertas"). **En producción está seteada.** Sin ella el backend responde `503 FEATURE_DISABLED` en `POST /v1/job-offers/search` y el catch-up de arranque no hace nada (log `offer_catchup_skipped reason=no_tavily_api_key`). La cuenta es la de eptus en `app.tavily.com` (registro con Google, plan Researcher: 1.000 créditos/mes). |
 | `OFFER_SEARCH_PROVIDER` | `tavily` (default). Proveedor de la búsqueda de ofertas. |
 | `OFFER_SEARCH_INCLUDE_DOMAINS` | Dominios donde se busca (separados por coma). Por defecto empiezan por los tableros de ofertas de empresas (`boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`, `apply.workable.com`) y siguen con los portales de empleo. El pipeline solo guarda ofertas que se pueden atribuir a una empresa, así que el orden prioriza a quien publica la vacante. |
+| `OFFER_SEARCH_VERIFY_LINKS` | `true` (default). Comprueba que el enlace de la oferta **abra una vacante viva** antes de guardarla. Sin esta comprobación, el QA del 2026-12-15 encontró que **0 de 24** enlaces guardados llevaban a una vacante: los portales responden a clientes anónimos con un muro anti-bot que devuelve a su portada (el usuario acaba en `linkedin.com/jobs/`) y los tableros responden `404` cuando la vacante ya se cerró. Cuesta una petición HTTP por oferta candidata (no gasta créditos de búsqueda). |
 
 > **Cambiar una variable en Render no reinicia el servicio por sí solo.**
 > El proceso ya arrancado conserva el entorno con el que arrancó: hay que
@@ -580,6 +581,15 @@ el pipeline descarta lo que no puede atribuir a una empresa (posts de
 personas, páginas sin empresa). El log `offer_search_results_without_company`
 cuenta cuántos resultados se quedaron fuera por eso, y `job_offers.company`
 trae el nombre de la empresa que contrata.
+
+Y además el enlace tiene que **abrir la vacante**: `OFFER_SEARCH_VERIFY_LINKS`
+(comprobado por defecto) hace una petición HTTP a cada oferta candidata y
+descarta las que no están vivas. El QA del 2026-12-15 encontró que **0 de 24**
+enlaces guardados llevaban a una vacante — los portales devuelven al
+visitante a su portada (el usuario acaba en `linkedin.com/jobs/`) y los
+tableros responden `404` cuando la vacante ya se cerró. El log
+`offer_search_results_unavailable` cuenta las que se quedaron fuera y por
+qué.
 
 
 ### Entregabilidad del correo (Brevo)

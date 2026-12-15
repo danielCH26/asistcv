@@ -274,6 +274,15 @@ class Settings(BaseSettings):
         validation_alias="OFFER_SEARCH_LLM_QUERY",
         description="Use LLM to refine search query before Tavily call",
     )
+    # Check that the offer link actually opens a live vacancy before storing
+    # it. QA on production (2026-12-15) found that 0 of 24 stored links led
+    # to a vacancy: portals bounce anonymous clients to their homepage and
+    # boards answer 404 for closed postings.
+    offer_search_verify_links: bool = Field(
+        default=True,
+        validation_alias="OFFER_SEARCH_VERIFY_LINKS",
+        description="Verify the offer URL opens a live vacancy before persisting it",
+    )
     # LLM result classification: keep only the vacancies a COMPANY publishes
     # and extract which company publishes each one (default True).
     offer_search_llm_classify: bool = Field(

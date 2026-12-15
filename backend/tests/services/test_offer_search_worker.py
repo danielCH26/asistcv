@@ -10,6 +10,7 @@ import pytest
 
 from app.db.models import JobOffer, Profile, User
 from app.llm.schemas import Embedding
+from app.services.offer_availability import LinkCheck
 from app.services.offer_search_client import OfferSearchResult
 
 # ---------------------------------------------------------------------------
@@ -20,6 +21,7 @@ from app.services.offer_search_worker import (
     _company_and_title_from_title,
     _company_from_url,
     _con_empresa,
+    _keep_available,
     _persist_offers,
     run_offer_search,
 )
@@ -29,6 +31,22 @@ from app.services.offer_search_worker import (
 # ---------------------------------------------------------------------------
 
 NOW = datetime(2025, 1, 10, 12, 0, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _links_are_available(monkeypatch):
+    """Every link is alive unless a test says otherwise.
+
+    The availability check makes real HTTP requests, so the suite patches it
+    out. The tests that care about it patch it again with their own answers.
+    """
+
+    async def _all_ok(urls, **_kwargs):
+        return {url: LinkCheck(ok=True, final_url=url, status=200) for url in urls}
+
+    monkeypatch.setattr(
+        "app.services.offer_search_worker.verify_offer_links", _all_ok
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1891,3 +1909,129 @@ class TestSearchQuality:
         assert limpio.startswith("Senior Data Engineer")
         assert "Empleos de LinkedIn" not in limpio
         assert "ETL con Python y Airflow." in limpio
+
+
+# ---------------------------------------------------------------------------
+# El enlace tiene que abrir una vacante viva
+# ---------------------------------------------------------------------------
+
+
+class TestKeepAvailable:
+    """Un enlace que no abre la vacante no es una oferta."""
+
+    @staticmethod
+    def _settings(verify: bool = True) -> Any:
+        @dataclass
+        class S:
+            offer_search_verify_links: bool = verify
+
+        return S()
+
+    @pytest.mark.asyncio
+    async def test_drops_the_links_that_do_not_open(self, monkeypatch) -> None:
+        """Se descarta la oferta cuyo enlace esta muerto."""
+        results = [
+            (
+                90,
+                OfferSearchResult(
+                    title="Data Engineer",
+                    url="https://jobs.lever.co/acme/1",
+                    snippet="Python y Airflow",
+                    published_date=None,
+                ),
+            ),
+            (
+                80,
+                OfferSearchResult(
+                    title="Data Engineer",
+                    url="https://www.linkedin.com/jobs/view/x-123",
+                    snippet="Python y Airflow",
+                    published_date=None,
+                ),
+            ),
+        ]
+
+        async def _checks(urls, **_kwargs):
+            return {
+                "https://jobs.lever.co/acme/1": LinkCheck(
+                    ok=True, final_url="https://jobs.lever.co/acme/1", status=200
+                ),
+                "https://www.linkedin.com/jobs/view/x-123": LinkCheck(
+                    ok=False,
+                    final_url="https://www.linkedin.com/jobs/view/x-123",
+                    status=404,
+                    reason="HTTP 404",
+                ),
+            }
+
+        monkeypatch.setattr(
+            "app.services.offer_search_worker.verify_offer_links", _checks
+        )
+
+        kept = await _keep_available(results, self._settings())
+
+        assert len(kept) == 1
+        assert kept[0][1].url == "https://jobs.lever.co/acme/1"
+
+    @pytest.mark.asyncio
+    async def test_stores_the_url_after_redirects(self, monkeypatch) -> None:
+        """Si el enlace redirige, se guarda el destino final."""
+        results = [
+            (
+                90,
+                OfferSearchResult(
+                    title="Data Engineer",
+                    url="https://ats.example.com/job/1",
+                    snippet="Python y Airflow",
+                    published_date=None,
+                ),
+            )
+        ]
+
+        async def _checks(urls, **_kwargs):
+            return {
+                "https://ats.example.com/job/1": LinkCheck(
+                    ok=True,
+                    final_url="https://ats.example.com/careers/data-engineer",
+                    status=200,
+                )
+            }
+
+        monkeypatch.setattr(
+            "app.services.offer_search_worker.verify_offer_links", _checks
+        )
+
+        kept = await _keep_available(results, self._settings())
+
+        assert kept[0][1].url == "https://ats.example.com/careers/data-engineer"
+
+    @pytest.mark.asyncio
+    async def test_can_be_turned_off(self, monkeypatch) -> None:
+        """Con OFFER_SEARCH_VERIFY_LINKS=false no se hace ninguna peticion."""
+        called = False
+
+        async def _checks(urls, **_kwargs):
+            nonlocal called
+            called = True
+            return {}
+
+        monkeypatch.setattr(
+            "app.services.offer_search_worker.verify_offer_links", _checks
+        )
+
+        results = [
+            (
+                90,
+                OfferSearchResult(
+                    title="Data Engineer",
+                    url="https://jobs.lever.co/acme/1",
+                    snippet="Python y Airflow",
+                    published_date=None,
+                ),
+            )
+        ]
+
+        kept = await _keep_available(results, self._settings(verify=False))
+
+        assert called is False
+        assert len(kept) == 1

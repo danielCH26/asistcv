@@ -51,6 +51,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.db.models import JobOffer, Profile, User
 from app.llm.base import LLMProvider
+from app.services.offer_availability import verify_offer_links
 from app.services.offer_prefs import OfferPrefs, get_offer_prefs, is_stale
 from app.services.offer_search_client import (
     OfferSearchResult,
@@ -722,7 +723,14 @@ async def run_offer_search(
     # Step 7: rank + filter.
     ranked = await _rank_results(raw_results, profile_emb, embedding_provider, min_score)
 
-    # Step 7: deduplicate against existing URLs for this user.
+    # Step 7b: the link has to open a live vacancy. QA on production showed
+    # that 0 of 24 stored links did: portals answer anonymous clients with a
+    # bot wall (the candidate lands on the portal's homepage instead of the
+    # vacancy) and boards answer 404 when the posting is already closed.
+    # A dead link is not an offer, so it is dropped before it is stored.
+    ranked = await _keep_available(ranked, settings)
+
+    # Step 7c: deduplicate against existing URLs for this user.
     existing_urls: set[str] = await _get_existing_urls(user_id, session_factory)
     to_persist = [pair for pair in ranked if pair[1].url not in existing_urls]
 
@@ -769,6 +777,58 @@ async def run_offer_search(
 # ---------------------------------------------------------------------------
 # Step helpers
 # ---------------------------------------------------------------------------
+
+
+async def _keep_available(
+    ranked: list[tuple[int | None, OfferSearchResult]],
+    settings: Settings,
+) -> list[tuple[int | None, OfferSearchResult]]:
+    """Drop the offers whose link does not open a live vacancy.
+
+    The QA on production (2026-12-15) found that **0 of 24** links stored in
+    the previous two days led to a vacancy: the portals answer anonymous
+    clients with a bot wall that bounces to their homepage, and the boards
+    answer ``404`` when the posting has already been closed.
+
+    A link that does not open the vacancy is not an offer, so it is dropped
+    before it reaches the user. The URL that survives is the final one after
+    redirects, which is the one worth storing.
+
+    Can be turned off with ``OFFER_SEARCH_VERIFY_LINKS=false`` (it costs one
+    HTTP request per candidate offer, but no search credits).
+    """
+    if not ranked:
+        return ranked
+    if not getattr(settings, "offer_search_verify_links", True):
+        return ranked
+
+    checks = await verify_offer_links([result.url for _, result in ranked])
+
+    kept: list[tuple[int | None, OfferSearchResult]] = []
+    dropped = 0
+    reasons: dict[str, int] = {}
+    for score, result in ranked:
+        check = checks.get(result.url)
+        if check is None:
+            kept.append((score, result))
+            continue
+        if not check.ok:
+            dropped += 1
+            reasons[check.reason] = reasons.get(check.reason, 0) + 1
+            continue
+        if check.final_url and check.final_url != result.url:
+            # Store the URL after redirects: that is the one that opens.
+            result.url = check.final_url
+        kept.append((score, result))
+
+    if dropped:
+        logger.info(
+            "offer_search_results_unavailable",
+            dropped=dropped,
+            kept=len(kept),
+            reasons=reasons,
+        )
+    return kept
 
 
 def _clean_snippet(text: str | None) -> str:
