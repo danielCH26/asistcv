@@ -43,7 +43,7 @@ _logger = get_logger("app.services.offer_email")
 # Subject / body framing by frequency
 # ---------------------------------------------------------------------------
 
-_SUBJECT_TPL = "{n} {label} para ti"
+_SUBJECT_TPL = "eptus: {n} {label} para ti"
 _OFFER_TPL = """
 <h3><a href="{url}">{title}</a></h3>
 <p><strong>{company}</strong> — Score: {score:.0%}</p>
@@ -59,6 +59,27 @@ _FREQUENCY_TEXT_TPL: dict[str, str] = {
     "daily": "Estas son tus ofertas diarias:",
     "weekly": "Este es tu resumen semanal de ofertas:",
 }
+
+#: Pie del aviso. El remitente actual de eptus es una direccion de Gmail
+#: reescrita por el proveedor de correo, asi que el mensaje puede llegar a
+#: "Promociones" o a la carpeta de spam en vez de a la bandeja. Decirlo en
+#: el propio correo es la diferencia entre "no me llego" y "lo tengo aqui".
+_FOOTER_HTML = (
+    "<hr>"
+    f'<p style="font-size:12px;color:{brand.INK_MUTED}">'
+    "Recibes este aviso porque pediste alertas de ofertas en eptus. "
+    "Si no lo encuentras en tu bandeja, revisa las carpetas de spam y "
+    "promociones. Puedes cambiar la frecuencia o desactivarlos desde "
+    "Preferencias de ofertas."
+    "</p>"
+)
+
+_FOOTER_TEXT = (
+    "Recibes este aviso porque pediste alertas de ofertas en eptus. "
+    "Si no lo encuentras en tu bandeja, revisa las carpetas de spam y "
+    "promociones. Puedes cambiar la frecuencia o desactivarlos desde "
+    "Preferencias de ofertas."
+)
 
 
 def _plural_label(n: int) -> tuple[str, str]:
@@ -117,6 +138,7 @@ def build_offer_summary_html(
 <p>{brand.brand_lockup()}</p>
 {framing}
 {offer_blocks}
+{_FOOTER_HTML}
 </body>
 </html>"""
 
@@ -154,6 +176,9 @@ def build_offer_summary_text(
         if snippet:
             lines.append(snippet)
         lines.append(offer.get("url", ""))
+
+    lines.append("")
+    lines.append(_FOOTER_TEXT)
 
     return "\n".join(lines)
 

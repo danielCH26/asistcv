@@ -601,18 +601,25 @@ Dos consecuencias que hay que tener presentes:
 1. **Un `2xx` de Brevo no significa "entregado"**, solo "aceptado para
    entregar". El log `email_sent` ahora incluye el `message_id` del
    proveedor para poder rastrear una entrega concreta.
-2. **Mientras el remitente no sea un dominio propio, el correo va a spam o
-   es filtrado.** Brevo reescribe el `From` al dominio compartido de la
-   cuenta (`<cuenta>@<id>.brevosend.com`) y deja la dirección configurada en
+2. **El correo llega, pero no a la bandeja**: Gmail lo clasifica como
+   envío masivo y lo manda a **Promociones** o a **spam**. Brevo reescribe
+   el `From` al dominio compartido de la cuenta
+   (`<cuenta>@<id>.brevosend.com`) y deja la dirección configurada en
    `EMAIL_FROM` como `Reply-To`: ninguna otra cuenta de Brevo puede
-   autenticarse en `gmail.com`, así que Gmail no puede validar el mensaje
-   y lo manda a spam.
+   autenticarse en `gmail.com`, así que el mensaje nunca queda validado.
 
-Para que el correo llegue a la bandeja hace falta **un dominio propio
-autenticado** (SPF + DKIM + DMARC) configurado como dominio autenticado en
-Brevo, y `EMAIL_FROM` con una dirección de ese dominio. Hasta entonces, las
-alertas tienen que poder consultarse también dentro de la app (la vista
-`/job-offers`), que es la vía que no depende del correo.
+   Por eso el digest lleva la marca en el asunto ("eptus: …") y un pie
+   que dice dónde mirar. Y por eso la acción que **de verdad** lo arregla
+   es del lado del usuario, una sola vez: marcar el aviso como
+   **"No es spam"** y añadir el remitente a los contactos de Gmail. A
+   partir de ahí Gmail lo deja en la bandeja.
+
+Para que el correo llegue a la bandeja sin depender de esa acción del
+usuario hace falta **un dominio propio autenticado** (SPF + DKIM +
+DMARC) configurado como dominio autenticado en Brevo, y `EMAIL_FROM` con
+una dirección de ese dominio. Hasta entonces, las alertas tienen que poder
+consultarse también dentro de la app (la vista `/job-offers`), que es la
+vía que no depende del correo.
 
 
 **Note on the port**: Render auto-detects the port exposed by the Dockerfile

@@ -91,6 +91,18 @@ class TestBuildOfferSummaryHtml:
         assert _OFFER_DICT["url"] in html
         assert _OFFER_DICT_2["url"] in html
 
+    def test_subject_says_who_the_mail_is_from(self):
+        """El remitente es una direccion de Gmail reescrita: el asunto dice
+        de quien es el aviso, para reconocerlo en spam/promociones."""
+        subject, _ = offer_email.build_offer_summary_html([_OFFER_DICT], frequency="daily")
+        assert subject.startswith("eptus")
+
+    def test_footer_points_to_spam_and_promotions(self):
+        """El aviso dice donde mirar si no aparece en la bandeja."""
+        _, html = offer_email.build_offer_summary_html([_OFFER_DICT], frequency="daily")
+        assert "spam" in html.lower()
+        assert "promociones" in html.lower()
+
 
 class TestBuildOfferSummaryText:
     """Plain-text alternative — required by providers that penalise HTML-only mail."""
@@ -112,6 +124,12 @@ class TestBuildOfferSummaryText:
         text = offer_email.build_offer_summary_text([_OFFER_DICT], frequency="daily")
         assert "<" not in text
         assert ">" not in text
+
+    def test_text_carries_the_same_footer(self):
+        """La version en texto plano dice lo mismo que la de HTML."""
+        text = offer_email.build_offer_summary_text([_OFFER_DICT], frequency="daily")
+        assert "spam" in text.lower()
+        assert "promociones" in text.lower()
 
 
 # ---------------------------------------------------------------------------
