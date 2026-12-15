@@ -55,6 +55,11 @@ _FREQUENCY_BODY_TPL: dict[str, str] = {
     "weekly": "<p>Este es tu resumen semanal de ofertas:</p>",
 }
 
+_FREQUENCY_TEXT_TPL: dict[str, str] = {
+    "daily": "Estas son tus ofertas diarias:",
+    "weekly": "Este es tu resumen semanal de ofertas:",
+}
+
 
 def _plural_label(n: int) -> tuple[str, str]:
     """Return (subject_label, body_framing) for the given count."""
@@ -102,8 +107,12 @@ def build_offer_summary_html(
     )
 
     html = f"""<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>{subject}</title></head>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{subject}</title>
+</head>
 <body>
 <p>{brand.brand_lockup()}</p>
 {framing}
@@ -112,6 +121,41 @@ def build_offer_summary_html(
 </html>"""
 
     return subject, html
+
+
+def build_offer_summary_text(
+    offers: list[dict[str, Any]],
+    frequency: str = "daily",
+) -> str:
+    """Plain-text version of the digest.
+
+    A text alternative is not decoration: providers and Gmail penalise
+    HTML-only mail (``MIME_HTML_ONLY`` in SpamAssassin) and some filters
+    drop it outright. It is also the only part a text-only client can
+    render.
+
+    Args:
+        offers:    List of offer dicts (title, company, url, snippet, score).
+        frequency: ``"daily"`` or ``"weekly"`` — changes the framing line.
+
+    Returns:
+        The plain-text body. No I/O — pure function, fully deterministic.
+    """
+    framing = _FREQUENCY_TEXT_TPL.get(frequency, _FREQUENCY_TEXT_TPL["daily"])
+
+    lines: list[str] = [brand.NAME, "", framing]
+    for offer in offers:
+        lines.append("")
+        lines.append(offer.get("title", ""))
+        company = offer.get("company", "")
+        score = offer.get("score", 0.0)
+        lines.append(f"{company} - Score: {score:.0%}")
+        snippet = offer.get("snippet", "")
+        if snippet:
+            lines.append(snippet)
+        lines.append(offer.get("url", ""))
+
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -166,8 +210,11 @@ async def send_offer_summary(
         send_fn = email_service.send_email_async
 
     subject, html_body = build_offer_summary_html(offers, frequency=frequency)
+    text_body = build_offer_summary_text(offers, frequency=frequency)
 
-    result = await send_fn(to=email_to, subject=subject, html_body=html_body)
+    result = await send_fn(
+        to=email_to, subject=subject, html_body=html_body, text_body=text_body
+    )
     if not result:
         _logger.warning(
             "send_offer_summary_failed",

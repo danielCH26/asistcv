@@ -582,6 +582,39 @@ cuenta cuántos resultados se quedaron fuera por eso, y `job_offers.company`
 trae el nombre de la empresa que contrata.
 
 
+### Entregabilidad del correo (Brevo)
+
+El digest de ofertas sale por **Brevo** (`EMAIL_PROVIDER=brevo`). El código
+envía, pero que el correo *llegue a la bandeja* es cosa del remitente, no del
+código. Estado real medido con mail-tester.com (2026-12-15):
+
+| Señal | Resultado |
+|---|---|
+| SPF | pasa (`include:spf.brevo.com`) |
+| DKIM | pasa (`d=<cuenta>.k1.brevosend.com`) |
+| DMARC | **no hay registro** en el dominio de envío |
+| Lista negra | **1** (la IP de salida está en `wl.mailspike.net`) |
+| Score de spam | **4.6/10** → 4.7/10 con texto plano + HTML válido |
+
+Dos consecuencias que hay que tener presentes:
+
+1. **Un `2xx` de Brevo no significa "entregado"**, solo "aceptado para
+   entregar". El log `email_sent` ahora incluye el `message_id` del
+   proveedor para poder rastrear una entrega concreta.
+2. **Mientras el remitente no sea un dominio propio, el correo va a spam o
+   es filtrado.** Brevo reescribe el `From` al dominio compartido de la
+   cuenta (`<cuenta>@<id>.brevosend.com`) y deja la dirección configurada en
+   `EMAIL_FROM` como `Reply-To`: ninguna otra cuenta de Brevo puede
+   autenticarse en `gmail.com`, así que Gmail no puede validar el mensaje
+   y lo manda a spam.
+
+Para que el correo llegue a la bandeja hace falta **un dominio propio
+autenticado** (SPF + DKIM + DMARC) configurado como dominio autenticado en
+Brevo, y `EMAIL_FROM` con una dirección de ese dominio. Hasta entonces, las
+alertas tienen que poder consultarse también dentro de la app (la vista
+`/job-offers`), que es la vía que no depende del correo.
+
+
 **Note on the port**: Render auto-detects the port exposed by the Dockerfile
 (EXPOSE 7860) via its `PORT` mechanism. If the service doesn't bind, set
 explicitly: Environment → `PORT` = `7860`.

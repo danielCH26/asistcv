@@ -319,3 +319,52 @@ async def test_console_provider_succeeds_without_network(monkeypatch) -> None:
     finally:
         get_settings.cache_clear()
     assert ok is True
+
+
+# ---------------------------------------------------------------------------
+# Provider message id — traceability of a send that the provider accepted
+# ---------------------------------------------------------------------------
+
+
+class _JsonResponse:
+    """Minimal stand-in for a provider 2xx body."""
+
+    def __init__(self, payload: object) -> None:
+        self._payload = payload
+
+    def json(self) -> object:
+        return self._payload
+
+
+class _BrokenResponse:
+    """A body the provider returns but that cannot be parsed."""
+
+    def json(self) -> object:
+        raise ValueError("not json")
+
+
+def test_extract_message_id_reads_brevo_shape() -> None:
+    """Brevo answers ``{"messageId": "<...>"}`` — that id is what support needs."""
+    resp = _JsonResponse({"messageId": "<202612151806.941@smtp-relay.mailin.fr>"})
+    assert email_service._extract_message_id(resp) == (
+        "<202612151806.941@smtp-relay.mailin.fr>"
+    )
+
+
+def test_extract_message_id_reads_resend_shape() -> None:
+    """Resend answers ``{"id": "..."}``."""
+    assert email_service._extract_message_id(_JsonResponse({"id": "resend-1"})) == (
+        "resend-1"
+    )
+
+
+def test_extract_message_id_returns_none_for_unknown_bodies() -> None:
+    """Anything unexpected → None; the send path must never break on it."""
+    assert email_service._extract_message_id(_JsonResponse({"other": 1})) is None
+    assert email_service._extract_message_id(_JsonResponse(["a", "b"])) is None
+    assert email_service._extract_message_id(_JsonResponse({"id": ""})) is None
+
+
+def test_extract_message_id_survives_a_broken_body() -> None:
+    """A body that raises on parse → None, not an exception."""
+    assert email_service._extract_message_id(_BrokenResponse()) is None

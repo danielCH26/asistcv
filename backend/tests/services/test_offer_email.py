@@ -92,6 +92,28 @@ class TestBuildOfferSummaryHtml:
         assert _OFFER_DICT_2["url"] in html
 
 
+class TestBuildOfferSummaryText:
+    """Plain-text alternative — required by providers that penalise HTML-only mail."""
+
+    def test_text_contains_title_company_score_and_url(self):
+        text = offer_email.build_offer_summary_text([_OFFER_DICT], frequency="daily")
+        assert _OFFER_DICT["title"] in text
+        assert _OFFER_DICT["company"] in text
+        assert "92%" in text
+        assert _OFFER_DICT["url"] in text
+
+    def test_text_uses_the_frequency_framing(self):
+        daily = offer_email.build_offer_summary_text([_OFFER_DICT], frequency="daily")
+        weekly = offer_email.build_offer_summary_text([_OFFER_DICT], frequency="weekly")
+        assert "diarias" in daily.lower()
+        assert "semanal" in weekly.lower()
+
+    def test_text_has_no_html_tags(self):
+        text = offer_email.build_offer_summary_text([_OFFER_DICT], frequency="daily")
+        assert "<" not in text
+        assert ">" not in text
+
+
 # ---------------------------------------------------------------------------
 # send_offer_summary with mocked send_fn
 # ---------------------------------------------------------------------------
@@ -118,6 +140,21 @@ class TestSendOfferSummary:
         assert call_args.kwargs["to"] == "user@example.com"
         assert isinstance(call_args.kwargs["subject"], str)
         assert isinstance(call_args.kwargs["html_body"], str)
+
+    @pytest.mark.asyncio
+    async def test_send_fn_receives_a_plain_text_alternative(self, mock_send_fn):
+        """The digest ships both parts: HTML for mail clients, text for the rest."""
+        await offer_email.send_offer_summary(
+            email_to="user@example.com",
+            offers=[_OFFER_DICT],
+            frequency="daily",
+            send_fn=mock_send_fn,
+        )
+        call_args = mock_send_fn.await_args
+        text_body = call_args.kwargs["text_body"]
+        assert isinstance(text_body, str)
+        assert _OFFER_DICT["title"] in text_body
+        assert _OFFER_DICT["url"] in text_body
 
     @pytest.mark.asyncio
     async def test_no_offers_does_not_send(self, mock_send_fn):

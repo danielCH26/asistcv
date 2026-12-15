@@ -85,6 +85,27 @@ def _split_from(from_value: str) -> tuple[str, str]:
     return "", from_value.strip()
 
 
+def _extract_message_id(response: Any) -> str | None:
+    """Best-effort provider message id from a 2xx response.
+
+    Brevo returns ``{"messageId": "<...>"}`` and Resend ``{"id": "..."}``.
+    The id is what a provider support ticket needs to trace a delivery, so
+    it goes to the log next to the send. Anything unexpected returns
+    ``None`` — this must never break the send path.
+    """
+    try:
+        data = response.json()
+    except Exception:  # noqa: BLE001 - provider body is opaque
+        return None
+    if not isinstance(data, dict):
+        return None
+    for key in ("messageId", "id"):
+        value = data.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
 async def _post_and_log(
     provider: str,
     url: str,
@@ -121,6 +142,7 @@ async def _post_and_log(
             to=to,
             latency_ms=latency_ms,
             status=response.status_code,
+            message_id=_extract_message_id(response),
         )
         return True
 
