@@ -38,6 +38,37 @@ _CLOSED_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: Markers of a page that actually shows the vacancy. Used for the job
+#: portals, whose bot wall answers 200 with a page that says nothing.
+_VACANCY_MARKERS_RE = re.compile(
+    r"responsibilit|requirement|qualification|about the (?:job|role|position)|"
+    r"what you(?:'|’)?ll do|what you will do|your impact|apply (?:now|here)|"
+    r"postul|descripci[oó]n del puesto|acerca del (?:empleo|puesto|rol)",
+    re.IGNORECASE,
+)
+
+#: Job portals and aggregators. Two reasons to treat them differently: their
+#: URL says nothing about the company, and they answer anonymous clients with
+#: a bot wall, so their content cannot be read nor verified.
+PORTAL_HOSTS = {
+    "linkedin.com",
+    "indeed.com",
+    "computrabajo.com.co",
+    "co.computrabajo.com",
+    "occtalent.com",
+    "remoteok.com",
+    "weworkremotely.com",
+    "glassdoor.com",
+    "ziprecruiter.com",
+    "monster.com",
+    "infojobs.net",
+    "pracajobs.pl",
+    "jobsite.co.uk",
+    "totaljobs.com",
+    "jobstreet.com",
+    "elempleo.com",
+}
+
 #: The page sends the visitor back to the homepage instead of the vacancy.
 #: LinkedIn answers anonymous clients this way, and the candidate ends up on
 #: ``linkedin.com/jobs/`` — exactly the "not a real offer" complaint.
@@ -55,6 +86,19 @@ class LinkCheck:
     final_url: str
     status: int | None = None
     reason: str = ""
+
+
+def _visible_text(html: str) -> str:
+    """The text a reader would see (no scripts, no styles, no tags)."""
+    text = re.sub(r"<script.*?</script>", " ", html or "", flags=re.S | re.I)
+    text = re.sub(r"<style.*?</style>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _is_portal(host: str) -> bool:
+    """True if the host is a job portal or aggregator."""
+    return any(host == p or host.endswith("." + p) for p in PORTAL_HOSTS)
 
 
 def _redirects_to_homepage(body: str, original_host: str) -> bool:
@@ -96,8 +140,9 @@ async def verify_offer_link(
         try:
             response = await client_.get(url, follow_redirects=True)
         except Exception as exc:  # noqa: BLE001 — the check never raises
+            # No se pudo comprobar, no se puede afirmar que esté muerto.
             return LinkCheck(
-                ok=False, final_url=url, reason=f"no verificable ({type(exc).__name__})"
+                ok=True, final_url=url, reason=f"no verificable ({type(exc).__name__})"
             )
 
         body = response.text or ""
@@ -106,12 +151,23 @@ async def verify_offer_link(
         if final_host.startswith("www."):
             final_host = final_host[4:]
 
-        if response.status_code != 200:
+        if response.status_code in (404, 410):
+            # La vacante no existe: cerrada, eliminada o nunca existió.
             return LinkCheck(
                 ok=False,
                 final_url=str(response.url),
                 status=response.status_code,
                 reason=f"HTTP {response.status_code}",
+            )
+        if response.status_code >= 400:
+            # 403/429/5xx: no se pudo comprobar (muro anti-bot, rate limit,
+            # caída del portal). No dice nada del enlace, así que la oferta
+            # se conserva: descartar por no saber sería tirar trabajo bueno.
+            return LinkCheck(
+                ok=True,
+                final_url=str(response.url),
+                status=response.status_code,
+                reason=f"no verificable (HTTP {response.status_code})",
             )
         if _CLOSED_RE.search(body):
             return LinkCheck(
@@ -124,6 +180,20 @@ async def verify_offer_link(
                 status=200,
                 reason="redirige a la pagina de inicio",
             )
+        if _is_portal(final_host):
+            # Un portal solo vale si de verdad muestra la vacante: su muro
+            # anti-bot responde 200 con una página que no dice nada. Por eso
+            # aquí no basta con el estado: la página tiene que describe el
+            # puesto. Sin esto, el mismo enlace pasa o se cae según el
+            # rate-limit del portal en ese momento.
+            text = _visible_text(body)
+            if len(text) < 800 or not _VACANCY_MARKERS_RE.search(text):
+                return LinkCheck(
+                    ok=False,
+                    final_url=str(response.url),
+                    status=200,
+                    reason="el portal no muestra la vacante",
+                )
         return LinkCheck(ok=True, final_url=str(response.url), status=200)
 
     if client is not None:
@@ -140,7 +210,7 @@ async def verify_offer_link(
 async def verify_offer_links(
     urls: list[str],
     *,
-    concurrency: int = 6,
+    concurrency: int = 3,
     timeout: float = 15.0,
 ) -> dict[str, LinkCheck]:
     """Check several links at once.

@@ -51,7 +51,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.db.models import JobOffer, Profile, User
 from app.llm.base import LLMProvider
-from app.services.offer_availability import verify_offer_links
+from app.services.offer_availability import PORTAL_HOSTS, verify_offer_links
 from app.services.offer_prefs import OfferPrefs, get_offer_prefs, is_stale
 from app.services.offer_search_client import (
     OfferSearchResult,
@@ -211,24 +211,9 @@ _ATS_HOSTS = {
 
 # Portales de empleo y agregadores: su URL no dice nada de la empresa (el
 # identificador es el de la vacante), así que no se pueden usar para deducirla.
-_BOARD_HOSTS = {
-    "linkedin.com",
-    "indeed.com",
-    "computrabajo.com.co",
-    "occtalent.com",
-    "remoteok.com",
-    "weworkremotely.com",
-    "glassdoor.com",
-    "ziprecruiter.com",
-    "monster.com",
-    "infojobs.net",
-    "pracajobs.pl",
-    "jobsite.co.uk",
-    "totaljobs.com",
-    "jobstreet.com",
-    "elempleo.com",
-    "co.computrabajo.com",
-}
+# La lista vive en `offer_availability` porque el comprobador de enlaces
+# también tiene que distinguir un portal de un tablero de empresa.
+_BOARD_HOSTS = PORTAL_HOSTS
 
 # Nombres de portales: no son empresas que contratan. Cuando el LLM (o una
 # heuristica) devuelve uno de estos como "empresa", la oferta se atribuye a

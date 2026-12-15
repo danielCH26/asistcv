@@ -134,14 +134,71 @@ async def test_a_refresh_to_another_page_of_the_same_site_is_available() -> None
 
 
 @pytest.mark.asyncio
-async def test_a_transport_error_is_not_available() -> None:
-    """Si no se puede comprobar, la oferta no se da por buena."""
+async def test_a_portal_that_shows_nothing_is_not_available() -> None:
+    """El muro anti-bot de un portal responde 200 sin mostrar la vacante."""
+    url = "https://www.linkedin.com/jobs/view/data-engineer-123"
+    body = "<html><head></head><body><div id='challenge'></div></body></html>"
+    client = _FakeClient({url: _FakeResponse(200, body, url)})
+
+    result = await verify_offer_link(url, client=client)  # type: ignore[arg-type]
+
+    assert result.ok is False
+    assert result.reason == "el portal no muestra la vacante"
+
+
+@pytest.mark.asyncio
+async def test_a_portal_that_shows_the_vacancy_is_available() -> None:
+    """Si el portal de verdad sirve la vacante, se acepta."""
+    url = "https://www.linkedin.com/jobs/view/data-engineer-123"
+    body = (
+        "<html><body><h1>Data Engineer</h1>"
+        "<p>About the job</p><p>Requirements: Python, Airflow</p>"
+        + "<p>descripcion del puesto con los requisitos del rol</p>" * 40
+        + "</body></html>"
+    )
+    client = _FakeClient({url: _FakeResponse(200, body, url)})
+
+    result = await verify_offer_link(url, client=client)  # type: ignore[arg-type]
+
+    assert result.ok is True
+
+
+@pytest.mark.asyncio
+async def test_a_company_page_does_not_need_the_vacancy_markers() -> None:
+    """El dominio de la empresa puede ser una app: no se le exige el texto."""
+    url = "https://careers.acme.com/data-engineer"
+    body = "<html><body><div id='root'></div></body></html>"
+    client = _FakeClient({url: _FakeResponse(200, body, url)})
+
+    result = await verify_offer_link(url, client=client)  # type: ignore[arg-type]
+
+    assert result.ok is True
+
+
+@pytest.mark.asyncio
+async def test_a_transport_error_does_not_kill_the_offer() -> None:
+    """Si no se puede comprobar, no se puede afirmar que esté muerto.
+
+    Descartar por no saber sería tirar ofertas que sí están vivas.
+    """
     url = "https://jobs.lever.co/acme/1"
     client = _FakeClient({url: TimeoutError("timeout")})
 
     result = await verify_offer_link(url, client=client)  # type: ignore[arg-type]
 
-    assert result.ok is False
+    assert result.ok is True
+    assert "no verificable" in result.reason
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limited_portal_does_not_kill_the_offer() -> None:
+    """Un 429 dice que nos han limitado a nosotros, no que el enlace esté muerto."""
+    url = "https://www.linkedin.com/jobs/view/data-engineer-123"
+    client = _FakeClient({url: _FakeResponse(429, "Too Many Requests", url)})
+
+    result = await verify_offer_link(url, client=client)  # type: ignore[arg-type]
+
+    assert result.ok is True
     assert "no verificable" in result.reason
 
 
